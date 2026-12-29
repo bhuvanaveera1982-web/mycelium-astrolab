@@ -35,8 +35,9 @@
   const btnBackInst = document.getElementById("btn-back-inst");
   const btnBackSet = document.getElementById("btn-back-set");
   const btnBackExit = document.getElementById("btn-back-exit");
-  const settingVolume = document.getElementById("setting-volume");
-  const settingSfx = document.getElementById("setting-sfx");
+  const settingMusicVol = document.getElementById("setting-music-vol");
+  const settingSfxVol = document.getElementById("setting-sfx-vol");
+  const settingMuteAll = document.getElementById("setting-mute-all");
   const settingSprint = document.getElementById("setting-sprint");
 
   const btnAstrolabe = document.getElementById("btn-astrolabe");
@@ -73,6 +74,11 @@
   let empWave = 0; // 0..1 expanding wave animation
   let lastRotatedNode = null;
   let masterVolume = 0.8;
+  let musicVolume = 0.55;
+  let sfxVolume = 0.8;
+  let stepCooldown = 0;
+  let ambientStarted = false;
+  let ambientGain = null;
   let sprintEnabled = true;
 
   // Directions: 0 = N, 1 = E, 2 = S, 3 = W
@@ -107,7 +113,7 @@
       osc.frequency.setValueAtTime(freq, now);
       if (slide) osc.frequency.exponentialRampToValueAtTime(freq + slide, now + dur);
       gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.linearRampToValueAtTime(vol * masterVolume, now + 0.015);
+      gain.gain.linearRampToValueAtTime(vol * sfxVolume, now + 0.015);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
       osc.connect(gain);
       gain.connect(ac.destination);
@@ -138,6 +144,29 @@
       [330, 440, 554.4, 659.3].forEach((f, i) => {
         setTimeout(() => this.tone(f, 0.35, "triangle", 0.05, 0), i * 65);
       });
+    },
+    footstep(run = false) {
+      this.tone(run ? 125 : 95, 0.06, "triangle", run ? 0.032 : 0.022, -25);
+    },
+    startAmbience() {
+      if (ambientStarted) return;
+      const ac = this.ensure();
+      if (!ac) return;
+      ambientStarted = true;
+      ambientGain = ac.createGain();
+      ambientGain.gain.setValueAtTime(this.muted ? 0 : musicVolume * 0.055, ac.currentTime);
+      ambientGain.connect(ac.destination);
+      [110, 164.8, 220].forEach((freq, i) => {
+        const osc = ac.createOscillator();
+        osc.type = i === 0 ? "sine" : "triangle";
+        osc.frequency.setValueAtTime(freq, ac.currentTime);
+        osc.connect(ambientGain);
+        osc.start();
+      });
+    },
+    updateMusicGain() {
+      if (!ambientGain || !this.ctx) return;
+      ambientGain.gain.setTargetAtTime(this.muted ? 0 : musicVolume * 0.055, this.ctx.currentTime, 0.15);
     },
   };
 
@@ -925,6 +954,13 @@
         while (diff < -Math.PI) diff += Math.PI * 2;
         n.visualAngle += diff * Math.min(1, dt * 16);
       }
+    }
+
+    // Soft footsteps synced to walk/run movement
+    if (stepCooldown > 0) stepCooldown -= dt;
+    if (speedMag > 45 && p.z === 0 && stepCooldown <= 0) {
+      AudioFX.footstep(isRunning);
+      stepCooldown = isRunning ? 0.24 : 0.36;
     }
 
     // Spore trail
@@ -1981,7 +2017,8 @@
   function syncMuteUI() {
     btnMute.textContent = AudioFX.muted ? "🔇" : "🔊";
     if (btnMenuSound) btnMenuSound.textContent = AudioFX.muted ? "🔇 Sound: OFF" : "🔊 Sound: ON";
-    if (settingSfx) settingSfx.checked = !AudioFX.muted;
+    if (settingMuteAll) settingMuteAll.checked = AudioFX.muted;
+    AudioFX.updateMusicGain();
   }
 
   function showMenuPanel(panel) {
@@ -2114,6 +2151,7 @@
     mode = "playing";
     totalRotations = 0;
     startTimeMs = performance.now();
+    AudioFX.startAmbience();
     loadLevel(0);
   });
 
@@ -2159,14 +2197,20 @@
   if (btnBackSet) btnBackSet.addEventListener("click", () => showMenuPanel(menuMain));
   if (btnBackExit) btnBackExit.addEventListener("click", () => showMenuPanel(menuMain));
 
-  if (settingVolume) {
-    settingVolume.addEventListener("input", () => {
-      masterVolume = Number(settingVolume.value) / 100;
+  if (settingMusicVol) {
+    settingMusicVol.addEventListener("input", () => {
+      musicVolume = Number(settingMusicVol.value) / 100;
+      AudioFX.updateMusicGain();
     });
   }
-  if (settingSfx) {
-    settingSfx.addEventListener("change", () => {
-      AudioFX.muted = !settingSfx.checked;
+  if (settingSfxVol) {
+    settingSfxVol.addEventListener("input", () => {
+      sfxVolume = Number(settingSfxVol.value) / 100;
+    });
+  }
+  if (settingMuteAll) {
+    settingMuteAll.addEventListener("change", () => {
+      AudioFX.muted = settingMuteAll.checked;
       syncMuteUI();
     });
   }
