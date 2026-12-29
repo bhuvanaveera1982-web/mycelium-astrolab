@@ -38,6 +38,13 @@
   const settingSfx = document.getElementById("setting-sfx");
   const settingSprint = document.getElementById("setting-sprint");
 
+  const overlayPause = document.getElementById("overlay-pause");
+  const btnResume = document.getElementById("btn-resume");
+  const btnPauseRestart = document.getElementById("btn-pause-restart");
+  const btnPauseMenu = document.getElementById("btn-pause-menu");
+
+  let paused = false;
+  let hoverTarget = null;
   let masterVolume = 0.8;
   let sprintEnabled = true;
 
@@ -655,7 +662,7 @@
       return;
     }
 
-    if (mode !== "playing") return;
+    if (mode !== "playing" || paused) return;
 
     const p = state.player;
     let ix = 0;
@@ -1440,6 +1447,43 @@
     ctx.fillRect(0, 0, W, H);
   }
 
+  function drawInteractPrompt() {
+    const target = state.nearInteractable || hoverTarget;
+    if (!target || mode !== "playing" || paused) return;
+
+    let pos = null;
+    let label = "";
+    if (target.kind === "node") {
+      pos = tileCenter(target.obj.c, target.obj.r);
+      if (target.obj.type === "relay") label = "[E / Click] Rotate";
+      else if (target.obj.type === "socket" && !target.obj.seeded && state.player.carryingSeed) label = "[E / Click] Plant Seed";
+      else return;
+    } else if (target.kind === "seed" && !state.player.carryingSeed) {
+      pos = tileCenter(target.obj.c, target.obj.r);
+      label = "[E / Click] Take Seed";
+    } else {
+      return;
+    }
+
+    const x = pos.x;
+    const y = pos.y - 38 + Math.sin(time * 5) * 2.5;
+    ctx.save();
+    ctx.font = "600 11px 'Segoe UI', system-ui, sans-serif";
+    const w = ctx.measureText(label).width + 16;
+    ctx.fillStyle = "rgba(8, 18, 22, 0.9)";
+    ctx.strokeStyle = "rgba(245, 210, 142, 0.7)";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.roundRect(x - w / 2, y - 11, w, 22, 999);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#ffe39b";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, x, y);
+    ctx.restore();
+  }
+
   function render() {
     drawBackground();
     drawWalls();
@@ -1450,6 +1494,7 @@
     drawSpriteAnimals();
     drawPlayer();
     drawParticles();
+    drawInteractPrompt();
     drawLighting();
   }
 
@@ -1467,6 +1512,38 @@
     AudioFX.rotate();
   }
 
+  function setPaused(next) {
+    paused = next;
+    if (paused) {
+      keys.clear();
+      if (overlayPause) overlayPause.classList.add("visible");
+    } else {
+      if (overlayPause) overlayPause.classList.remove("visible");
+    }
+    AudioFX.rotate();
+  }
+
+  function findTargetAt(mx, my) {
+    for (const n of state.nodes) {
+      if (n.type !== "relay" && n.type !== "socket") continue;
+      const pos = tileCenter(n.c, n.r);
+      if (Math.hypot(mx - pos.x, my - pos.y) < 30) {
+        return { kind: "node", obj: n };
+      }
+    }
+    for (const s of state.seeds) {
+      if (s.carried || s.planted) continue;
+      const pos = tileCenter(s.c, s.r);
+      if (Math.hypot(mx - pos.x, my - pos.y) < 26 && !state.player.carryingSeed) {
+        return { kind: "seed", obj: s };
+      }
+    }
+    return null;
+  }
+
+  // Prevent stuck keys when window loses focus
+  window.addEventListener("blur", () => keys.clear());
+
   // Event listeners
   window.addEventListener("keydown", (e) => {
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
@@ -1480,14 +1557,12 @@
       return;
     }
 
-    if (e.code === "Escape" && mode === "playing") {
-      mode = "title";
-      overlayTitle.classList.add("visible");
-      showMenuPanel(menuMain);
+    if ((e.code === "Escape" || e.code === "KeyP") && mode === "playing") {
+      setPaused(!paused);
       return;
     }
 
-    if (mode !== "playing") return;
+    if (mode !== "playing" || paused) return;
 
     if (e.code === "Space" || e.code === "KeyE") {
       interact(state.nearInteractable);
@@ -1501,29 +1576,44 @@
     keys.delete(e.code);
   });
 
-  canvas.addEventListener("click", (e) => {
-    if (mode !== "playing") return;
+  canvas.addEventListener("mousemove", (e) => {
+    if (mode !== "playing" || paused) {
+      hoverTarget = null;
+      canvas.style.cursor = "default";
+      return;
+    }
     const rect = canvas.getBoundingClientRect();
     const mx = ((e.clientX - rect.left) / rect.width) * W;
     const my = ((e.clientY - rect.top) / rect.height) * H;
-    // Allow direct click on a relay/socket/seed
-    for (const n of state.nodes) {
-      if (n.type !== "relay" && n.type !== "socket") continue;
-      const pos = tileCenter(n.c, n.r);
-      if (Math.hypot(mx - pos.x, my - pos.y) < 30) {
-        interact({ kind: "node", obj: n });
-        return;
-      }
-    }
-    for (const s of state.seeds) {
-      if (s.carried || s.planted) continue;
-      const pos = tileCenter(s.c, s.r);
-      if (Math.hypot(mx - pos.x, my - pos.y) < 26 && !state.player.carryingSeed) {
-        interact({ kind: "seed", obj: s });
-        return;
-      }
-    }
+    hoverTarget = findTargetAt(mx, my);
+    canvas.style.cursor = hoverTarget ? "pointer" : "crosshair";
   });
+
+  canvas.addEventListener("click", (e) => {
+    if (mode !== "playing" || paused) return;
+    const rect = canvas.getBoundingClientRect();
+    const mx = ((e.clientX - rect.left) / rect.width) * W;
+    const my = ((e.clientY - rect.top) / rect.height) * H;
+    const target = findTargetAt(mx, my);
+    if (target) interact(target);
+  });
+
+  if (btnResume) btnResume.addEventListener("click", () => setPaused(false));
+  if (btnPauseRestart) {
+    btnPauseRestart.addEventListener("click", () => {
+      setPaused(false);
+      loadLevel(levelIdx);
+      showToast("Chamber Reset");
+    });
+  }
+  if (btnPauseMenu) {
+    btnPauseMenu.addEventListener("click", () => {
+      setPaused(false);
+      mode = "title";
+      overlayTitle.classList.add("visible");
+      showMenuPanel(menuMain);
+    });
+  }
 
   btnStart.addEventListener("click", () => {
     overlayTitle.classList.remove("visible");
