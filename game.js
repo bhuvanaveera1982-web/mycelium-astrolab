@@ -52,10 +52,18 @@
   const btnPauseRestart = document.getElementById("btn-pause-restart");
   const btnPauseMenu = document.getElementById("btn-pause-menu");
 
+  const timerDisplayEl = document.getElementById("timer-display");
+  const overlayLevelClear = document.getElementById("overlay-level-clear");
+  const clearTitleEl = document.getElementById("clear-title");
+  const clearStatsEl = document.getElementById("clear-stats");
+  const btnNextLevel = document.getElementById("btn-next-level");
+
   let paused = false;
   let hoverTarget = null;
   let camShake = 0;
   let hazardFlash = 0;
+  let chamberStartMs = 0;
+  let chamberRotations = 0;
   let masterVolume = 0.8;
   let sprintEnabled = true;
 
@@ -384,6 +392,8 @@
   function loadLevel(idx, silent = false) {
     levelIdx = idx;
     state = cloneLevel(idx);
+    chamberStartMs = performance.now();
+    chamberRotations = 0;
     particles = [];
     trail = [];
     recomputeBeams(true);
@@ -591,6 +601,7 @@
       if (n.type === "relay") {
         n.rot = (n.rot + 1) % 4;
         totalRotations++;
+        chamberRotations++;
         camShake = Math.max(camShake, 4);
         AudioFX.rotate();
         spawnBurst(pos.x, pos.y, "#f5d28e", 10);
@@ -678,8 +689,23 @@
       transitionTimer -= dt;
       if (transitionTimer <= 0) {
         if (levelIdx + 1 < LEVELS.length) {
-          mode = "playing";
-          loadLevel(levelIdx + 1);
+          const secs = Math.max(1, Math.round((performance.now() - chamberStartMs) / 1000));
+          const mins = Math.floor(secs / 60);
+          const rem = secs % 60;
+          const score = Math.max(100, 1000 - secs * 5 - chamberRotations * 25);
+          if (overlayLevelClear && clearTitleEl && clearStatsEl && btnNextLevel) {
+            mode = "levelclear";
+            clearTitleEl.textContent = `${state.def.name} Cleared!`;
+            clearStatsEl.innerHTML =
+              `<span>Score: <strong>${score}</strong></span>` +
+              `<span>Time: <strong>${mins}:${String(rem).padStart(2, "0")}</strong></span>` +
+              `<span>Moves: <strong>${chamberRotations}</strong></span>`;
+            btnNextLevel.textContent = `→ Continue to Level ${levelIdx + 2}`;
+            overlayLevelClear.classList.add("visible");
+          } else {
+            mode = "playing";
+            loadLevel(levelIdx + 1);
+          }
         } else {
           mode = "victory";
           const elapsed = Math.max(1, Math.round((performance.now() - startTimeMs) / 1000));
@@ -697,6 +723,11 @@
     }
 
     if (mode !== "playing" || paused) return;
+
+    if (timerDisplayEl) {
+      const elapsed = Math.max(0, Math.floor((performance.now() - chamberStartMs) / 1000));
+      timerDisplayEl.textContent = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, "0")}`;
+    }
 
     const p = state.player;
     let ix = 0;
@@ -1718,6 +1749,11 @@
 
     if (mode !== "playing" || paused) return;
 
+    if (timerDisplayEl) {
+      const elapsed = Math.max(0, Math.floor((performance.now() - chamberStartMs) / 1000));
+      timerDisplayEl.textContent = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, "0")}`;
+    }
+
     if (e.code === "Space" || e.code === "KeyE") {
       interact(state.nearInteractable);
     } else if (e.code === "KeyJ" && state.player.z === 0) {
@@ -1749,6 +1785,11 @@
 
   canvas.addEventListener("click", (e) => {
     if (mode !== "playing" || paused) return;
+
+    if (timerDisplayEl) {
+      const elapsed = Math.max(0, Math.floor((performance.now() - chamberStartMs) / 1000));
+      timerDisplayEl.textContent = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, "0")}`;
+    }
     const rect = canvas.getBoundingClientRect();
     const mx = ((e.clientX - rect.left) / rect.width) * W;
     const my = ((e.clientY - rect.top) / rect.height) * H;
@@ -1780,6 +1821,14 @@
     startTimeMs = performance.now();
     loadLevel(0);
   });
+
+  if (btnNextLevel) {
+    btnNextLevel.addEventListener("click", () => {
+      if (overlayLevelClear) overlayLevelClear.classList.remove("visible");
+      mode = "playing";
+      loadLevel(levelIdx + 1);
+    });
+  }
 
   btnReplay.addEventListener("click", () => {
     overlayVictory.classList.remove("visible");

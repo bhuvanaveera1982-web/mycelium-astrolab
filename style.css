@@ -119,6 +119,17 @@ html, body {
   box-shadow: 0 0 12px rgba(78, 242, 210, 0.55);
 }
 
+.timer-pill {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--brass-bright);
+  background: rgba(18, 32, 37, 0.9);
+  border: 1px solid var(--border-brass);
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+
 .icon-btn {
   width: 32px;
   height: 32px;

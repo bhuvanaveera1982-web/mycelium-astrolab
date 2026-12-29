@@ -21,6 +21,7 @@
       </div>
       <div class="hud-right">
         <span id="carry-indicator" class="carry-pill hidden">● Lumen Seed</span>
+        <span id="timer-display" class="timer-pill">0:00</span>
         <button id="btn-astrolabe" class="icon-btn" title="Open Astrolabe (Tab)" aria-label="Open Astrolabe">✦</button>
         <button id="btn-mute" class="icon-btn" title="Toggle Sound (M)" aria-label="Toggle Sound">🔊</button>
         <button id="btn-restart" class="icon-btn" title="Restart Chamber (R)" aria-label="Restart Chamber">↻</button>
@@ -132,6 +133,17 @@
             <button id="btn-pause-restart" class="secondary-btn menu-btn">↻ Restart Chamber</button>
             <button id="btn-pause-menu" class="secondary-btn menu-btn">⌂ Main Menu</button>
           </div>
+        </div>
+      </div>
+
+      <!-- Chamber / Level Clear Overlay -->
+      <div id="overlay-level-clear" class="overlay">
+        <div class="overlay-card menu-card">
+          <div class="eyebrow">CHAMBER COMPLETE</div>
+          <h2 id="clear-title" class="panel-title">Level 1 Cleared!</h2>
+          <p class="subtitle small">All objectives validated and the eastern gate is awakened.</p>
+          <div id="clear-stats" class="stats-row"></div>
+          <button id="btn-next-level" class="primary-btn menu-btn">→ Continue to Level 2</button>
         </div>
       </div>
 
