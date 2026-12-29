@@ -52,8 +52,10 @@
 
   const overlayPause = document.getElementById("overlay-pause");
   const btnResume = document.getElementById("btn-resume");
+  const btnPauseSettings = document.getElementById("btn-pause-settings");
   const btnPauseRestart = document.getElementById("btn-pause-restart");
   const btnPauseMenu = document.getElementById("btn-pause-menu");
+  let settingsFromPause = false;
 
   const timerDisplayEl = document.getElementById("timer-display");
   const overlayLevelClear = document.getElementById("overlay-level-clear");
@@ -2130,6 +2132,14 @@
   });
 
   if (btnResume) btnResume.addEventListener("click", () => setPaused(false));
+  if (btnPauseSettings) {
+    btnPauseSettings.addEventListener("click", () => {
+      settingsFromPause = true;
+      if (overlayPause) overlayPause.classList.remove("visible");
+      overlayTitle.classList.add("visible");
+      showMenuPanel(menuSettings);
+    });
+  }
   if (btnPauseRestart) {
     btnPauseRestart.addEventListener("click", () => {
       setPaused(false);
@@ -2194,7 +2204,17 @@
   if (btnSettings) btnSettings.addEventListener("click", () => showMenuPanel(menuSettings));
   if (btnExit) btnExit.addEventListener("click", () => showMenuPanel(menuExit));
   if (btnBackInst) btnBackInst.addEventListener("click", () => showMenuPanel(menuMain));
-  if (btnBackSet) btnBackSet.addEventListener("click", () => showMenuPanel(menuMain));
+  if (btnBackSet) {
+    btnBackSet.addEventListener("click", () => {
+      if (settingsFromPause) {
+        settingsFromPause = false;
+        overlayTitle.classList.remove("visible");
+        if (overlayPause) overlayPause.classList.add("visible");
+      } else {
+        showMenuPanel(menuMain);
+      }
+    });
+  }
   if (btnBackExit) btnBackExit.addEventListener("click", () => showMenuPanel(menuMain));
 
   if (settingMusicVol) {
