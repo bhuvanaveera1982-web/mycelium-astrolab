@@ -63,6 +63,9 @@
   let paused = false;
   let hoverTarget = null;
   let camShake = 0;
+  let camX = 0;
+  let camY = 0;
+  let cineWave = 0;
   let hazardFlash = 0;
   let chamberStartMs = 0;
   let chamberRotations = 0;
@@ -503,6 +506,8 @@
       const g = tileCenter(state.def.gate.c, state.def.gate.r);
       spawnBurst(g.x, g.y, "#ffe39b", 26);
       if (!initial) {
+        cineWave = 0.01;
+        camShake = Math.max(camShake, 6);
         AudioFX.gateOpen();
         showToast("Gate Awakened — Proceed East");
       }
@@ -784,6 +789,15 @@
     }
     p.squash += (1 - p.squash) * Math.min(1, dt * 12);
     camShake = Math.max(0, camShake - dt * 18);
+    // Smooth camera drift toward explorer for pseudo-3D depth
+    const targetCamX = (W / 2 - p.x) * 0.035;
+    const targetCamY = (H / 2 - p.y) * 0.03;
+    camX += (targetCamX - camX) * Math.min(1, dt * 5);
+    camY += (targetCamY - camY) * Math.min(1, dt * 5);
+    if (cineWave > 0) {
+      cineWave = Math.min(1, cineWave + dt * 1.15);
+      if (cineWave >= 1) cineWave = 0;
+    }
 
     const speedMag = Math.hypot(p.vx, p.vy);
     p.animTime += dt * (speedMag > 235 ? 14 : speedMag > 30 ? 9 : 2.5);
@@ -1081,20 +1095,20 @@
     const cryPar = getParallaxOffset(0.15);
     for (const c of forestCrystals) drawCrystalCluster(c, cryPar.x, cryPar.y);
 
-    // Subtle astrolabe floor rings
+    // Perspective-tilted rotating brass floor platform
     ctx.save();
     ctx.translate(W / 2, H / 2);
-    ctx.strokeStyle = "rgba(217, 168, 91, 0.09)";
-    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = state && state.gateOpen ? "rgba(78, 242, 210, 0.24)" : "rgba(217, 168, 91, 0.14)";
+    ctx.lineWidth = 1.4;
     [130, 210, 290, 380].forEach((rad, i) => {
       ctx.beginPath();
-      ctx.arc(0, 0, rad, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, rad, rad * 0.72, Math.sin(time * 0.25 + i) * 0.05, 0, Math.PI * 2);
       ctx.stroke();
 
-      const a = time * (i % 2 === 0 ? 0.08 : -0.06) + i;
-      ctx.fillStyle = "rgba(217, 168, 91, 0.18)";
+      const a = time * (i % 2 === 0 ? 0.16 : -0.12) + i;
+      ctx.fillStyle = state && state.gateOpen ? "rgba(78, 242, 210, 0.45)" : "rgba(217, 168, 91, 0.26)";
       ctx.beginPath();
-      ctx.arc(Math.cos(a) * rad, Math.sin(a) * rad, 3, 0, Math.PI * 2);
+      ctx.arc(Math.cos(a) * rad, Math.sin(a) * rad * 0.72, 3.5, 0, Math.PI * 2);
       ctx.fill();
     });
     ctx.restore();
@@ -1748,6 +1762,7 @@
 
   function render() {
     ctx.save();
+    ctx.translate(camX, camY);
     if (camShake > 0.1) {
       ctx.translate((Math.random() - 0.5) * camShake * 1.6, (Math.random() - 0.5) * camShake * 1.6);
     }
@@ -1763,6 +1778,15 @@
     drawParticles();
     drawInteractPrompt();
     drawEmpEffects();
+    if (cineWave > 0) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 227, 155, ${1 - cineWave})`;
+      ctx.lineWidth = 5 * (1 - cineWave) + 1;
+      ctx.beginPath();
+      ctx.arc(W / 2, H / 2, cineWave * W * 0.65, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
     drawLighting();
     ctx.restore();
   }
