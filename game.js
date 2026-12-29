@@ -190,6 +190,11 @@
       ],
       seeds: [],
       hazards: [{ c: 4, r: 8 }, { c: 13, r: 2 }, { c: 13, r: 8 }],
+      movingHazards: [
+        { x: 4 * 60 + 30, y: 3 * 60 + 30, axis: "y", min: 2 * 60 + 30, max: 6 * 60 + 30, speed: 68, dir: 1 },
+        { x: 11 * 60 + 30, y: 7 * 60 + 30, axis: "y", min: 2 * 60 + 30, max: 7 * 60 + 30, speed: 78, dir: -1 },
+      ],
+      empInterval: 9,
     },
     {
       name: "III. The Seed Vault",
@@ -373,6 +378,7 @@
       })),
       seeds: def.seeds.map((s) => ({ ...s, carried: false, planted: false })),
       hazards: (def.hazards || []).map((h) => ({ ...h, cooldown: 0 })),
+      movingHazards: (def.movingHazards || []).map((m) => ({ ...m, cooldown: 0, warning: false })),
       beams: [],
       gateOpen: false,
       gateProgress: 0,
@@ -839,12 +845,38 @@
       }
     }
 
+    // Check moving spore lane obstacles
+    for (const mh of state.movingHazards) {
+      if (mh.cooldown > 0) mh.cooldown -= dt;
+      mh.y += mh.dir * mh.speed * dt;
+      if (mh.y <= mh.min || mh.y >= mh.max) {
+        mh.dir *= -1;
+        mh.y = Math.max(mh.min, Math.min(mh.max, mh.y));
+      }
+      const dx = p.x - mh.x;
+      const dy = p.y - mh.y;
+      const dist = Math.hypot(dx, dy);
+      mh.warning = dist < 56 && p.z < 10;
+      if (dist < 26 && p.z < 10 && mh.cooldown <= 0) {
+        mh.cooldown = 1.2;
+        const nx = dx / (dist || 1);
+        const ny = dy / (dist || 1);
+        p.vx += nx * 200;
+        p.vy += ny * 200;
+        camShake = Math.max(camShake, 5);
+        hazardFlash = 0.65;
+        AudioFX.tone(160, 0.2, "sawtooth", 0.06, -45);
+        spawnBurst(mh.x, mh.y, "#c79bff", 12);
+        showToast("⚠ Moving Spore Sentinel — Jump [J] or Time Your Crossing!");
+      }
+    }
+
     // Periodic EMP Pulse timer & relay lock countdown
     empCountdown -= dt;
     if (empWave > 0) empWave = Math.min(1, empWave + dt * 1.9);
     if (empWave >= 1) empWave = 0;
     if (empCountdown <= 0) {
-      empCountdown = 12;
+      empCountdown = state.def.empInterval || 12;
       empWave = 0.01;
       camShake = Math.max(camShake, 4.5);
       AudioFX.tone(220, 0.28, "sawtooth", 0.06, -110);
@@ -1399,6 +1431,37 @@
 
       ctx.restore();
     }
+
+    // Draw moving spore sentinels with subtle patrol lane lines
+    for (const mh of state.movingHazards) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(199, 155, 255, 0.22)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 6]);
+      ctx.beginPath();
+      ctx.moveTo(mh.x, mh.min);
+      ctx.lineTo(mh.x, mh.max);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.translate(mh.x, mh.y);
+      const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, 28);
+      glow.addColorStop(0, mh.warning ? "rgba(255, 130, 110, 0.55)" : "rgba(199, 155, 255, 0.35)");
+      glow.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, 28, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = mh.warning ? "#582436" : "#2d1d46";
+      ctx.strokeStyle = mh.warning ? "#ff9f85" : "#c79bff";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   function drawSeeds() {
@@ -1437,6 +1500,37 @@
         ctx.arc(0, 0, 16, 0, Math.PI * 2);
         ctx.stroke();
       }
+      ctx.restore();
+    }
+
+    // Draw moving spore sentinels with subtle patrol lane lines
+    for (const mh of state.movingHazards) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(199, 155, 255, 0.22)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 6]);
+      ctx.beginPath();
+      ctx.moveTo(mh.x, mh.min);
+      ctx.lineTo(mh.x, mh.max);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.translate(mh.x, mh.y);
+      const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, 28);
+      glow.addColorStop(0, mh.warning ? "rgba(255, 130, 110, 0.55)" : "rgba(199, 155, 255, 0.35)");
+      glow.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, 28, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = mh.warning ? "#582436" : "#2d1d46";
+      ctx.strokeStyle = mh.warning ? "#ff9f85" : "#c79bff";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
       ctx.restore();
     }
   }
@@ -1484,6 +1578,37 @@
         ctx.arc(2, -1, 1.3, 0, Math.PI * 2);
         ctx.fill();
       }
+      ctx.restore();
+    }
+
+    // Draw moving spore sentinels with subtle patrol lane lines
+    for (const mh of state.movingHazards) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(199, 155, 255, 0.22)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 6]);
+      ctx.beginPath();
+      ctx.moveTo(mh.x, mh.min);
+      ctx.lineTo(mh.x, mh.max);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.translate(mh.x, mh.y);
+      const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, 28);
+      glow.addColorStop(0, mh.warning ? "rgba(255, 130, 110, 0.55)" : "rgba(199, 155, 255, 0.35)");
+      glow.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, 28, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = mh.warning ? "#582436" : "#2d1d46";
+      ctx.strokeStyle = mh.warning ? "#ff9f85" : "#c79bff";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
       ctx.restore();
     }
   }
@@ -1728,6 +1853,37 @@
 
       ctx.restore();
     }
+
+    // Draw moving spore sentinels with subtle patrol lane lines
+    for (const mh of state.movingHazards) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(199, 155, 255, 0.22)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 6]);
+      ctx.beginPath();
+      ctx.moveTo(mh.x, mh.min);
+      ctx.lineTo(mh.x, mh.max);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.translate(mh.x, mh.y);
+      const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, 28);
+      glow.addColorStop(0, mh.warning ? "rgba(255, 130, 110, 0.55)" : "rgba(199, 155, 255, 0.35)");
+      glow.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, 28, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = mh.warning ? "#582436" : "#2d1d46";
+      ctx.strokeStyle = mh.warning ? "#ff9f85" : "#c79bff";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   function drawEmpEffects() {
@@ -1756,6 +1912,37 @@
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(label, W / 2, 26);
+      ctx.restore();
+    }
+
+    // Draw moving spore sentinels with subtle patrol lane lines
+    for (const mh of state.movingHazards) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(199, 155, 255, 0.22)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 6]);
+      ctx.beginPath();
+      ctx.moveTo(mh.x, mh.min);
+      ctx.lineTo(mh.x, mh.max);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.translate(mh.x, mh.y);
+      const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, 28);
+      glow.addColorStop(0, mh.warning ? "rgba(255, 130, 110, 0.55)" : "rgba(199, 155, 255, 0.35)");
+      glow.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, 28, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = mh.warning ? "#582436" : "#2d1d46";
+      ctx.strokeStyle = mh.warning ? "#ff9f85" : "#c79bff";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
       ctx.restore();
     }
   }
