@@ -66,6 +66,9 @@
   let hazardFlash = 0;
   let chamberStartMs = 0;
   let chamberRotations = 0;
+  let empCountdown = 12;
+  let empWave = 0; // 0..1 expanding wave animation
+  let lastRotatedNode = null;
   let masterVolume = 0.8;
   let sprintEnabled = true;
 
@@ -397,6 +400,9 @@
     state = cloneLevel(idx);
     chamberStartMs = performance.now();
     chamberRotations = 0;
+    empCountdown = 12;
+    empWave = 0;
+    lastRotatedNode = null;
     particles = [];
     trail = [];
     recomputeBeams(true);
@@ -602,7 +608,13 @@
       const n = target.obj;
       const pos = tileCenter(n.c, n.r);
       if (n.type === "relay") {
+        if (n.lockTimer > 0) {
+          AudioFX.tone(180, 0.14, "sawtooth", 0.05, -40);
+          showToast(`⚡ EMP-Locked (${Math.ceil(n.lockTimer)}s)`);
+          return;
+        }
         n.rot = (n.rot + 1) % 4;
+        lastRotatedNode = n;
         totalRotations++;
         chamberRotations++;
         camShake = Math.max(camShake, 4);
@@ -811,6 +823,28 @@
         showToast("Checkpoint 1 ✓ — Rotate the Brass Relay [E / Click]");
         updateHUD();
       }
+    }
+
+    // Periodic EMP Pulse timer & relay lock countdown
+    empCountdown -= dt;
+    if (empWave > 0) empWave = Math.min(1, empWave + dt * 1.9);
+    if (empWave >= 1) empWave = 0;
+    if (empCountdown <= 0) {
+      empCountdown = 12;
+      empWave = 0.01;
+      camShake = Math.max(camShake, 4.5);
+      AudioFX.tone(220, 0.28, "sawtooth", 0.06, -110);
+      if (lastRotatedNode) {
+        lastRotatedNode.lockTimer = 3.5;
+        const lp = tileCenter(lastRotatedNode.c, lastRotatedNode.r);
+        spawnBurst(lp.x, lp.y, "#9f8cff", 14);
+        showToast("⚡ EMP Pulse! Last relay locked for 3.5s");
+      } else {
+        showToast("⚡ EMP Pulse Discharged!");
+      }
+    }
+    for (const n of state.nodes) {
+      if (n.lockTimer > 0) n.lockTimer = Math.max(0, n.lockTimer - dt);
     }
 
     // Check dormant spore warning zones
@@ -1289,6 +1323,21 @@
         ctx.beginPath();
         ctx.arc(0, 0, 5, 0, Math.PI * 2);
         ctx.fill();
+
+        if (n.lockTimer > 0) {
+          ctx.strokeStyle = "#b79cff";
+          ctx.lineWidth = 2.5;
+          ctx.setLineDash([4, 3]);
+          ctx.beginPath();
+          ctx.arc(0, 0, 26 + Math.sin(time * 22) * 2, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = "#e0d4ff";
+          ctx.font = "700 11px sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(`⚡${Math.ceil(n.lockTimer)}`, 0, -30);
+        }
       } else if (n.type === "socket") {
         ctx.fillStyle = "#0e1a1e";
         ctx.strokeStyle = n.seeded ? "#4ef2d2" : "rgba(217, 168, 91, 0.55)";
@@ -1667,6 +1716,36 @@
     }
   }
 
+  function drawEmpEffects() {
+    if (empWave > 0) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(159, 140, 255, ${1 - empWave})`;
+      ctx.lineWidth = 4 * (1 - empWave) + 1;
+      ctx.beginPath();
+      ctx.arc(W / 2, H / 2, empWave * W * 0.65, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (mode === "playing" && !paused && empCountdown <= 3.2 && empCountdown > 0) {
+      ctx.save();
+      ctx.font = "700 12px 'Segoe UI', system-ui, sans-serif";
+      const label = `⚡ EMP PULSE IN ${Math.ceil(empCountdown)}s`;
+      const tw = ctx.measureText(label).width + 22;
+      ctx.fillStyle = "rgba(32, 18, 52, 0.88)";
+      ctx.strokeStyle = "#b79cff";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(W / 2 - tw / 2, 14, tw, 24, 999);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#e5d9ff";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(label, W / 2, 26);
+      ctx.restore();
+    }
+  }
+
   function render() {
     ctx.save();
     if (camShake > 0.1) {
@@ -1683,6 +1762,7 @@
     drawPlayer();
     drawParticles();
     drawInteractPrompt();
+    drawEmpEffects();
     drawLighting();
     ctx.restore();
   }
