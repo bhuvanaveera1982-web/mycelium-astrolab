@@ -265,6 +265,18 @@
     { x: 870, w: 44, len: 145, sway: 0.9 },
   ];
 
+  // Sprite animals wandering the underground fungal forest
+  const spriteAnimals = Array.from({ length: 6 }, (_, i) => ({
+    kind: i % 2 === 0 ? "moth" : "moss",
+    x: 160 + (i * 125) % 640,
+    y: 160 + ((i * 97) % 300),
+    vx: 25 + Math.random() * 20,
+    vy: (Math.random() - 0.5) * 20,
+    phase: Math.random() * Math.PI * 2,
+    dirTimer: 1 + Math.random() * 3,
+    hue: i % 3 === 0 ? "#4ef2d2" : i % 3 === 1 ? "#ffe39b" : "#c79bff",
+  }));
+
   // Burst particles for feedback
   let particles = [];
   let trail = [];
@@ -312,6 +324,10 @@
         vy: 0,
         radius: 14,
         facing: 0,
+        facingLeft: false,
+        animState: "idle",
+        animTime: 0,
+        interactTimer: 0,
         carryingSeed: null,
       },
       nearInteractable: null,
@@ -511,6 +527,8 @@
 
   function interact(target) {
     if (!target) return;
+    state.player.interactTimer = 0.38;
+    state.player.animState = "interact";
     if (target.kind === "node") {
       const n = target.obj;
       const pos = tileCenter(n.c, n.r);
@@ -630,19 +648,54 @@
     if (keys.has("KeyA") || keys.has("ArrowLeft")) ix -= 1;
     if (keys.has("KeyD") || keys.has("ArrowRight")) ix += 1;
 
+    const isRunning = keys.has("ShiftLeft") || keys.has("ShiftRight");
+    const maxSpeed = isRunning ? 320 : 215;
+
     if (ix !== 0 || iy !== 0) {
       const len = Math.hypot(ix, iy);
       ix /= len;
       iy /= len;
       p.facing = Math.atan2(iy, ix);
+      if (ix < -0.1) p.facingLeft = true;
+      else if (ix > 0.1) p.facingLeft = false;
     }
 
-    const speed = 230;
-    p.vx += (ix * speed - p.vx) * Math.min(1, dt * 14);
-    p.vy += (iy * speed - p.vy) * Math.min(1, dt * 14);
+    p.vx += (ix * maxSpeed - p.vx) * Math.min(1, dt * 14);
+    p.vy += (iy * maxSpeed - p.vy) * Math.min(1, dt * 14);
     p.x += p.vx * dt;
     p.y += p.vy * dt;
     resolveWalls(p);
+
+    const speedMag = Math.hypot(p.vx, p.vy);
+    p.animTime += dt * (speedMag > 235 ? 14 : speedMag > 30 ? 9 : 2.5);
+    if (p.interactTimer > 0) {
+      p.interactTimer -= dt;
+      p.animState = "interact";
+    } else if (speedMag > 235) {
+      p.animState = "run";
+    } else if (speedMag > 30) {
+      p.animState = "walk";
+    } else {
+      p.animState = "idle";
+    }
+
+    // Update wandering sprite animals
+    for (const a of spriteAnimals) {
+      a.dirTimer -= dt;
+      if (a.dirTimer <= 0) {
+        a.dirTimer = 1.6 + Math.random() * 2.8;
+        const ang = Math.random() * Math.PI * 2;
+        const spd = a.kind === "moth" ? 36 + Math.random() * 24 : 20 + Math.random() * 18;
+        a.vx = Math.cos(ang) * spd;
+        a.vy = Math.sin(ang) * spd;
+      }
+      a.x += a.vx * dt;
+      a.y += a.vy * dt;
+      if (a.x < TILE + 24 || a.x > W - TILE - 24) a.vx *= -1;
+      if (a.y < TILE + 24 || a.y > H - TILE - 24) a.vy *= -1;
+      a.x = Math.max(TILE + 20, Math.min(W - TILE - 20, a.x));
+      a.y = Math.max(TILE + 20, Math.min(H - TILE - 20, a.y));
+    }
 
     // Smooth visual rotation on relays
     for (const n of state.nodes) {
@@ -1185,8 +1238,58 @@
     }
   }
 
+  function drawSpriteAnimals() {
+    for (const a of spriteAnimals) {
+      ctx.save();
+      const hop = a.kind === "moss" ? Math.abs(Math.sin(time * 5 + a.phase)) * 6 : Math.sin(time * 3 + a.phase) * 5;
+      ctx.translate(a.x, a.y - hop);
+
+      // Soft glow
+      const g = ctx.createRadialGradient(0, 0, 1, 0, 0, 18);
+      g.addColorStop(0, a.hue + "66");
+      g.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0, 0, 18, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (a.kind === "moth") {
+        const flap = Math.sin(time * 16 + a.phase) * 4;
+        ctx.fillStyle = a.hue;
+        ctx.globalAlpha = 0.8;
+        ctx.beginPath();
+        ctx.ellipse(-5, -2, 6, 3.5 + flap * 0.25, -0.4, 0, Math.PI * 2);
+        ctx.ellipse(5, -2, 6, 3.5 + flap * 0.25, 0.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = "#fff8e0";
+        ctx.beginPath();
+        ctx.arc(0, 0, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // Tiny glowing moss-sprite
+        ctx.fillStyle = "#194a42";
+        ctx.strokeStyle = a.hue;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(-2, -1, 1.3, 0, Math.PI * 2);
+        ctx.arc(2, -1, 1.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
   function drawPlayer() {
     const p = state.player;
+    const isMoving = p.animState === "walk" || p.animState === "run";
+    const isRun = p.animState === "run";
+    const isInteract = p.animState === "interact";
 
     // Trail
     for (const t of trail) {
@@ -1199,47 +1302,97 @@
     ctx.save();
     ctx.translate(p.x, p.y);
 
+    // Ground contact shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.42)";
+    ctx.beginPath();
+    ctx.ellipse(0, 13, isRun ? 14 : 12, 5.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
     // Soft headlamp glow
-    const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, 48);
-    glow.addColorStop(0, "rgba(245, 210, 142, 0.3)");
+    const glow = ctx.createRadialGradient(0, -4, 4, 0, -4, isRun ? 62 : 52);
+    glow.addColorStop(0, "rgba(245, 210, 142, 0.34)");
     glow.addColorStop(1, "rgba(245, 210, 142, 0)");
     ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.arc(0, 0, 48, 0, Math.PI * 2);
+    ctx.arc(0, -4, isRun ? 62 : 52, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.rotate(p.facing);
+    // Interaction pulse ring
+    if (isInteract) {
+      const prog = 1 - Math.max(0, p.interactTimer / 0.38);
+      ctx.strokeStyle = `rgba(78, 242, 210, ${1 - prog})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, 16 + prog * 34, 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
-    // Spore-moth wings
-    ctx.fillStyle = "rgba(78, 242, 210, 0.45)";
-    const flap = Math.sin(time * 14) * 3;
-    ctx.beginPath();
-    ctx.ellipse(-3, -11, 7, 4 + flap * 0.25, -0.5, 0, Math.PI * 2);
-    ctx.ellipse(-3, 11, 7, 4 + flap * 0.25, 0.5, 0, Math.PI * 2);
-    ctx.fill();
+    // Bobbing & forward lean
+    const bob = isMoving ? Math.abs(Math.sin(p.animTime)) * (isRun ? 4.5 : 2.8) : Math.sin(p.animTime) * 1.4;
+    const stride = isMoving ? Math.sin(p.animTime) * (isRun ? 7 : 4.5) : 0;
+    const lean = isRun ? (p.facingLeft ? -0.14 : 0.14) : 0;
 
-    // Brass drone hull
-    ctx.fillStyle = "#182c32";
-    ctx.strokeStyle = "#f5d28e";
-    ctx.lineWidth = 2.5;
+    ctx.translate(0, -bob);
+    ctx.rotate(lean);
+    if (p.facingLeft) ctx.scale(-1, 1);
+
+    // Legs (animated stride)
+    ctx.strokeStyle = "#0e1d22";
+    ctx.lineWidth = 4;
+    ctx.lineCap = "round";
     ctx.beginPath();
-    ctx.arc(0, 0, 12, 0, Math.PI * 2);
+    ctx.moveTo(-4, 6);
+    ctx.lineTo(-4 - stride, 13);
+    ctx.moveTo(4, 6);
+    ctx.lineTo(4 + stride, 13);
+    ctx.stroke();
+
+    // Backpack brass astrolabe ring
+    ctx.fillStyle = "#d9a85b";
+    ctx.fillRect(-13, -4, 6, 11);
+
+    // Explorer cloak/body
+    ctx.fillStyle = "#1b3b3d";
+    ctx.strokeStyle = "#4ef2d2";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-9, 9);
+    ctx.quadraticCurveTo(-8, -5, 0, -7);
+    ctx.quadraticCurveTo(8, -5, 9, 9);
+    ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Eye / lens
+    // Hood / head
+    ctx.fillStyle = "#13292d";
+    ctx.strokeStyle = "#f5d28e";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, -10, 8.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing visor eye
     ctx.fillStyle = "#4ef2d2";
     ctx.beginPath();
-    ctx.arc(5, 0, 4, 0, Math.PI * 2);
+    ctx.arc(4, -10, 3, 0, Math.PI * 2);
     ctx.fill();
 
-    // Carried Lumen Seed
-    if (p.carryingSeed) {
-      ctx.fillStyle = "#4ef2d2";
-      ctx.beginPath();
-      ctx.arc(-14, 0, 5.5, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    // Reaching arm / lantern on interact or swing when moving
+    const armX = isInteract ? 14 : 7 + stride * 0.4;
+    const armY = isInteract ? -6 : 1;
+    ctx.strokeStyle = "#f5d28e";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(4, -1);
+    ctx.lineTo(armX, armY);
+    ctx.stroke();
+
+    // Carried Lumen Seed or glowing lantern tip
+    ctx.fillStyle = p.carryingSeed ? "#4ef2d2" : "#ffe39b";
+    ctx.beginPath();
+    ctx.arc(armX + 2, armY, p.carryingSeed ? 5.5 : 3.2, 0, Math.PI * 2);
+    ctx.fill();
 
     ctx.restore();
   }
@@ -1277,6 +1430,7 @@
     drawBeams();
     drawNodes();
     drawSeeds();
+    drawSpriteAnimals();
     drawPlayer();
     drawParticles();
     drawLighting();
