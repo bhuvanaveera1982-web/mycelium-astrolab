@@ -26,22 +26,72 @@
     <main class="stage-wrap">
       <canvas id="game-canvas" width="960" height="600"></canvas>
 
-      <!-- Title Overlay -->
+      <!-- Title / Main Menu Overlay -->
       <div id="overlay-title" class="overlay visible">
-        <div class="overlay-card">
+        <div class="overlay-card menu-card" id="menu-main">
           <div class="eyebrow">SECTOR G0900 • BOTANICAL OBSERVATORY</div>
-          <h1>Mycelium Astrolab</h1>
+          <h1 class="glow-title">Mycelium Astrolab</h1>
           <p class="subtitle">
-            Guide the surveyor drone through five subterranean chambers.<br />
-            Align antique brass relays, plant lumen seeds, and awaken the living mycelium network.
+            Guide the explorer through five subterranean fungal chambers.<br />
+            Align antique brass relays, plant lumen seeds, and awaken the living network.
           </p>
+          <div class="menu-buttons">
+            <button id="btn-start" class="primary-btn menu-btn">▶ Play</button>
+            <button id="btn-instructions" class="secondary-btn menu-btn">📖 Instructions</button>
+            <button id="btn-settings" class="secondary-btn menu-btn">⚙ Settings</button>
+            <button id="btn-menu-sound" class="secondary-btn menu-btn">🔊 Sound: ON</button>
+            <button id="btn-exit" class="secondary-btn menu-btn danger-btn">✕ Exit</button>
+          </div>
+        </div>
+
+        <!-- Instructions Panel -->
+        <div class="overlay-card menu-card hidden" id="menu-instructions">
+          <div class="eyebrow">FIELD MANUAL</div>
+          <h2 class="panel-title">Instructions</h2>
           <div class="controls-grid">
-            <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>Arrows</kbd><span>Move</span></div>
+            <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>Arrows</kbd><span>Walk</span></div>
+            <div><kbd>Shift</kbd><span>Run / Sprint</span></div>
             <div><kbd>Space</kbd> / <kbd>E</kbd> / <kbd>Click</kbd><span>Interact / Rotate</span></div>
             <div><kbd>R</kbd><span>Reset Chamber</span></div>
-            <div><kbd>M</kbd><span>Toggle Audio</span></div>
+            <div><kbd>M</kbd><span>Toggle Sound</span></div>
+            <div><kbd>Esc</kbd><span>Main Menu</span></div>
           </div>
-          <button id="btn-start" class="primary-btn">Enter the Atrium</button>
+          <p class="subtitle small">
+            Align brass relays so the bioluminescent beam powers every diamond gate rune.
+            Carry glowing Lumen Seeds to empty sockets to bridge the circuit and unlock the eastern gate.
+          </p>
+          <button id="btn-back-inst" class="primary-btn menu-btn">← Back</button>
+        </div>
+
+        <!-- Settings Panel -->
+        <div class="overlay-card menu-card hidden" id="menu-settings">
+          <div class="eyebrow">SYSTEM PREFERENCES</div>
+          <h2 class="panel-title">Settings</h2>
+          <div class="settings-list">
+            <label class="setting-row">
+              <span>Master Volume</span>
+              <input id="setting-volume" type="range" min="0" max="100" value="80" />
+            </label>
+            <label class="setting-row">
+              <span>Sound Effects</span>
+              <input id="setting-sfx" type="checkbox" checked />
+            </label>
+            <label class="setting-row">
+              <span>Fast Sprint</span>
+              <input id="setting-sprint" type="checkbox" checked />
+            </label>
+          </div>
+          <button id="btn-back-set" class="primary-btn menu-btn">← Back</button>
+        </div>
+
+        <!-- Exit Panel -->
+        <div class="overlay-card menu-card hidden" id="menu-exit">
+          <div class="eyebrow">EXPEDITION PAUSED</div>
+          <h2 class="panel-title">Safe Travels, Explorer</h2>
+          <p class="subtitle">
+            The Mycelium Astrolab awaits your return whenever you're ready to resume.
+          </p>
+          <button id="btn-back-exit" class="primary-btn menu-btn">↺ Return to Menu</button>
         </div>
       </div>
 

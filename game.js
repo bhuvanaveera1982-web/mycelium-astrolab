@@ -23,6 +23,23 @@
   const btnReplay = document.getElementById("btn-replay");
   const btnRestart = document.getElementById("btn-restart");
   const btnMute = document.getElementById("btn-mute");
+  const menuMain = document.getElementById("menu-main");
+  const menuInstructions = document.getElementById("menu-instructions");
+  const menuSettings = document.getElementById("menu-settings");
+  const menuExit = document.getElementById("menu-exit");
+  const btnInstructions = document.getElementById("btn-instructions");
+  const btnSettings = document.getElementById("btn-settings");
+  const btnMenuSound = document.getElementById("btn-menu-sound");
+  const btnExit = document.getElementById("btn-exit");
+  const btnBackInst = document.getElementById("btn-back-inst");
+  const btnBackSet = document.getElementById("btn-back-set");
+  const btnBackExit = document.getElementById("btn-back-exit");
+  const settingVolume = document.getElementById("setting-volume");
+  const settingSfx = document.getElementById("setting-sfx");
+  const settingSprint = document.getElementById("setting-sprint");
+
+  let masterVolume = 0.8;
+  let sprintEnabled = true;
 
   // Directions: 0 = N, 1 = E, 2 = S, 3 = W
   const DIRS = [
@@ -56,7 +73,7 @@
       osc.frequency.setValueAtTime(freq, now);
       if (slide) osc.frequency.exponentialRampToValueAtTime(freq + slide, now + dur);
       gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.linearRampToValueAtTime(vol, now + 0.015);
+      gain.gain.linearRampToValueAtTime(vol * masterVolume, now + 0.015);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
       osc.connect(gain);
       gain.connect(ac.destination);
@@ -648,7 +665,7 @@
     if (keys.has("KeyA") || keys.has("ArrowLeft")) ix -= 1;
     if (keys.has("KeyD") || keys.has("ArrowRight")) ix += 1;
 
-    const isRunning = keys.has("ShiftLeft") || keys.has("ShiftRight");
+    const isRunning = sprintEnabled && (keys.has("ShiftLeft") || keys.has("ShiftRight"));
     const maxSpeed = isRunning ? 320 : 215;
 
     if (ix !== 0 || iy !== 0) {
@@ -1436,6 +1453,20 @@
     drawLighting();
   }
 
+  function syncMuteUI() {
+    btnMute.textContent = AudioFX.muted ? "🔇" : "🔊";
+    if (btnMenuSound) btnMenuSound.textContent = AudioFX.muted ? "🔇 Sound: OFF" : "🔊 Sound: ON";
+    if (settingSfx) settingSfx.checked = !AudioFX.muted;
+  }
+
+  function showMenuPanel(panel) {
+    [menuMain, menuInstructions, menuSettings, menuExit].forEach((el) => {
+      if (el) el.classList.add("hidden");
+    });
+    if (panel) panel.classList.remove("hidden");
+    AudioFX.rotate();
+  }
+
   // Event listeners
   window.addEventListener("keydown", (e) => {
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
@@ -1445,7 +1476,14 @@
 
     if (e.code === "KeyM") {
       AudioFX.muted = !AudioFX.muted;
-      btnMute.textContent = AudioFX.muted ? "🔇" : "🔊";
+      syncMuteUI();
+      return;
+    }
+
+    if (e.code === "Escape" && mode === "playing") {
+      mode = "title";
+      overlayTitle.classList.add("visible");
+      showMenuPanel(menuMain);
       return;
     }
 
@@ -1512,8 +1550,39 @@
 
   btnMute.addEventListener("click", () => {
     AudioFX.muted = !AudioFX.muted;
-    btnMute.textContent = AudioFX.muted ? "🔇" : "🔊";
+    syncMuteUI();
   });
+
+  if (btnMenuSound) {
+    btnMenuSound.addEventListener("click", () => {
+      AudioFX.muted = !AudioFX.muted;
+      syncMuteUI();
+      AudioFX.pickup();
+    });
+  }
+  if (btnInstructions) btnInstructions.addEventListener("click", () => showMenuPanel(menuInstructions));
+  if (btnSettings) btnSettings.addEventListener("click", () => showMenuPanel(menuSettings));
+  if (btnExit) btnExit.addEventListener("click", () => showMenuPanel(menuExit));
+  if (btnBackInst) btnBackInst.addEventListener("click", () => showMenuPanel(menuMain));
+  if (btnBackSet) btnBackSet.addEventListener("click", () => showMenuPanel(menuMain));
+  if (btnBackExit) btnBackExit.addEventListener("click", () => showMenuPanel(menuMain));
+
+  if (settingVolume) {
+    settingVolume.addEventListener("input", () => {
+      masterVolume = Number(settingVolume.value) / 100;
+    });
+  }
+  if (settingSfx) {
+    settingSfx.addEventListener("change", () => {
+      AudioFX.muted = !settingSfx.checked;
+      syncMuteUI();
+    });
+  }
+  if (settingSprint) {
+    settingSprint.addEventListener("change", () => {
+      sprintEnabled = settingSprint.checked;
+    });
+  }
 
   // Boot
   loadLevel(0, true);
