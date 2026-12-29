@@ -408,6 +408,12 @@ kbd {
   box-shadow: 0 0 24px rgba(78, 242, 210, 0.35);
   z-index: 8;
   pointer-events: none;
+  animation: toastSlide 0.25s ease-out;
+}
+
+@keyframes toastSlide {
+  from { opacity: 0; transform: translate(-50%, -10px) scale(0.95); }
+  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
 }
 
 .footer-bar {
