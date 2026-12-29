@@ -161,26 +161,27 @@
       isTutorial: true,
     },
     {
-      name: "II. Twin Rings",
-      objective: "Align both relays so the mycelium split powers both gate runes",
-      hint: "The T-relay splits a single beam into three directions",
+      name: "II. Twin Rings (Crystal Split)",
+      objective: "Navigate the split pathways and align both relays to power both runes",
+      hint: "The T-relay splits starlight north & south — jump [J] over spore pods!",
+      theme: "amethyst",
       spawn: { c: 2, r: 5 },
       gate: { c: 14, r: 5 },
       walls: [
+        [5, 3], [5, 7],
         [6, 1], [6, 2], [6, 8],
         [10, 4], [10, 5], [10, 6],
+        [12, 3], [12, 7],
       ],
       nodes: [
         { type: "source", c: 2, r: 2, dir: 2 },
-        // Corner relay: base [1,2] (E,S)
         { type: "relay", c: 2, r: 5, basePorts: [0, 1], rot: 2 },
-        // T-splitter: base [0,2,3] (N,S,W) -> rotate to [0,1,2,3]? Use [0,2,3] so it connects W->N+S
         { type: "relay", c: 8, r: 5, basePorts: [0, 1, 2], rot: 1 },
         { type: "target", c: 8, r: 2 },
         { type: "target", c: 8, r: 8 },
       ],
       seeds: [],
-      hazards: [{ c: 4, r: 8 }, { c: 13, r: 2 }],
+      hazards: [{ c: 4, r: 8 }, { c: 13, r: 2 }, { c: 13, r: 8 }],
     },
     {
       name: "III. The Seed Vault",
@@ -878,16 +879,17 @@
   }
 
   function drawStarrySky() {
+    const isAmethyst = state && state.def && state.def.theme === "amethyst";
     const grad = ctx.createRadialGradient(W / 2, H * 0.42, 60, W / 2, H / 2, W * 0.72);
-    grad.addColorStop(0, "#122633");
-    grad.addColorStop(0.55, "#0b1821");
+    grad.addColorStop(0, isAmethyst ? "#1c1c3a" : "#122633");
+    grad.addColorStop(0.55, isAmethyst ? "#101228" : "#0b1821");
     grad.addColorStop(1, "#050a0e");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, W, H);
 
     // Subtle cosmic nebula wash
     const neb1 = ctx.createRadialGradient(W * 0.25, H * 0.28, 10, W * 0.25, H * 0.28, 280);
-    neb1.addColorStop(0, "rgba(78, 242, 210, 0.08)");
+    neb1.addColorStop(0, isAmethyst ? "rgba(175, 115, 255, 0.14)" : "rgba(78, 242, 210, 0.08)");
     neb1.addColorStop(1, "rgba(78, 242, 210, 0)");
     ctx.fillStyle = neb1;
     ctx.fillRect(0, 0, W, H);
