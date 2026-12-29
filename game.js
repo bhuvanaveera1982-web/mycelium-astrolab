@@ -216,15 +216,54 @@
   let transitionTimer = 0;
 
   // Ambient drifting spores
-  const ambientSpores = Array.from({ length: 42 }, () => ({
+  const ambientSpores = Array.from({ length: 48 }, () => ({
     x: Math.random() * W,
     y: Math.random() * H,
-    r: 1 + Math.random() * 2.2,
+    r: 1 + Math.random() * 2.4,
     vx: (Math.random() - 0.5) * 10,
     vy: -6 - Math.random() * 12,
     alpha: 0.15 + Math.random() * 0.45,
     phase: Math.random() * Math.PI * 2,
+    color: Math.random() < 0.72 ? "110, 252, 224" : "245, 210, 142",
   }));
+
+  // Layered underground fungal forest scenery (with parallax offsets)
+  const stars = Array.from({ length: 95 }, () => ({
+    x: Math.random() * W,
+    y: Math.random() * H,
+    r: 0.6 + Math.random() * 1.7,
+    phase: Math.random() * Math.PI * 2,
+    speed: 0.8 + Math.random() * 2.2,
+    tint: Math.random() < 0.75 ? "#d8f8f0" : "#ffe6a8",
+  }));
+
+  const farMushrooms = [
+    { x: 110, y: 525, h: 120, capR: 52, color: "#1c5e5a", glow: "rgba(78, 242, 210, 0.22)" },
+    { x: 255, y: 540, h: 86, capR: 36, color: "#2b426b", glow: "rgba(130, 165, 255, 0.2)" },
+    { x: 430, y: 535, h: 105, capR: 44, color: "#1d544f", glow: "rgba(78, 242, 210, 0.18)" },
+    { x: 645, y: 545, h: 92, capR: 40, color: "#4a2c5e", glow: "rgba(195, 130, 255, 0.22)" },
+    { x: 830, y: 528, h: 130, capR: 56, color: "#1c5e5a", glow: "rgba(78, 242, 210, 0.24)" },
+    { x: 170, y: 125, h: 62, capR: 28, color: "#2c4e5c", glow: "rgba(78, 242, 210, 0.16)", flip: true },
+    { x: 760, y: 118, h: 70, capR: 32, color: "#3f2c5c", glow: "rgba(195, 130, 255, 0.16)", flip: true },
+  ];
+
+  const forestCrystals = [
+    { x: 78, y: 515, scale: 1.0, hue: "#4ef2d2", angle: -0.25 },
+    { x: 345, y: 522, scale: 0.85, hue: "#b388ff", angle: 0.18 },
+    { x: 565, y: 526, scale: 1.1, hue: "#ffe39b", angle: -0.1 },
+    { x: 888, y: 516, scale: 0.95, hue: "#4ef2d2", angle: 0.22 },
+    { x: 96, y: 92, scale: 0.8, hue: "#b388ff", angle: 2.9 },
+    { x: 520, y: 82, scale: 0.75, hue: "#4ef2d2", angle: 3.1 },
+    { x: 865, y: 88, scale: 0.9, hue: "#ffe39b", angle: 3.35 },
+  ];
+
+  const hangingRoots = [
+    { x: 90, w: 48, len: 135, sway: 0.4 },
+    { x: 240, w: 32, len: 95, sway: 1.2 },
+    { x: 470, w: 54, len: 120, sway: 2.1 },
+    { x: 700, w: 38, len: 110, sway: 3.0 },
+    { x: 870, w: 44, len: 145, sway: 0.9 },
+  ];
 
   // Burst particles for feedback
   let particles = [];
@@ -643,25 +682,190 @@
   }
 
   // Rendering
-  function drawBackground() {
-    const grad = ctx.createRadialGradient(W / 2, H / 2, 80, W / 2, H / 2, W * 0.65);
-    grad.addColorStop(0, "#102127");
-    grad.addColorStop(1, "#060c0f");
+  function getParallaxOffset(factor) {
+    const px = state ? (state.player.x - W / 2) : 0;
+    const py = state ? (state.player.y - H / 2) : 0;
+    return { x: -px * factor, y: -py * factor };
+  }
+
+  function drawStarrySky() {
+    const grad = ctx.createRadialGradient(W / 2, H * 0.42, 60, W / 2, H / 2, W * 0.72);
+    grad.addColorStop(0, "#122633");
+    grad.addColorStop(0.55, "#0b1821");
+    grad.addColorStop(1, "#050a0e");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, W, H);
+
+    // Subtle cosmic nebula wash
+    const neb1 = ctx.createRadialGradient(W * 0.25, H * 0.28, 10, W * 0.25, H * 0.28, 280);
+    neb1.addColorStop(0, "rgba(78, 242, 210, 0.08)");
+    neb1.addColorStop(1, "rgba(78, 242, 210, 0)");
+    ctx.fillStyle = neb1;
+    ctx.fillRect(0, 0, W, H);
+
+    const neb2 = ctx.createRadialGradient(W * 0.78, H * 0.65, 10, W * 0.78, H * 0.65, 290);
+    neb2.addColorStop(0, "rgba(155, 105, 255, 0.08)");
+    neb2.addColorStop(1, "rgba(155, 105, 255, 0)");
+    ctx.fillStyle = neb2;
+    ctx.fillRect(0, 0, W, H);
+
+    // Twinkling stars with deep parallax
+    const par = getParallaxOffset(0.035);
+    for (const s of stars) {
+      const alpha = 0.28 + 0.62 * (0.5 + 0.5 * Math.sin(time * s.speed + s.phase));
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = s.tint;
+      ctx.beginPath();
+      ctx.arc(s.x + par.x, s.y + par.y, s.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawMushroom(m, ox, oy) {
+    ctx.save();
+    ctx.translate(m.x + ox, m.y + oy);
+    if (m.flip) ctx.scale(1, -1);
+
+    // Ambient bioluminescent halo
+    const halo = ctx.createRadialGradient(0, -m.h * 0.78, 6, 0, -m.h * 0.78, m.capR * 2.1);
+    halo.addColorStop(0, m.glow);
+    halo.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(0, -m.h * 0.78, m.capR * 2.1, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Stalk
+    ctx.strokeStyle = "#162d30";
+    ctx.lineWidth = Math.max(7, m.capR * 0.24);
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(Math.sin(time * 0.7 + m.x) * 4, -m.h * 0.45, 0, -m.h * 0.78);
+    ctx.stroke();
+
+    // Glowing cap
+    ctx.fillStyle = m.color;
+    ctx.beginPath();
+    ctx.ellipse(0, -m.h * 0.78, m.capR, m.capR * 0.5, 0, Math.PI, 0, false);
+    ctx.quadraticCurveTo(0, -m.h * 0.78 + m.capR * 0.14, -m.capR, -m.h * 0.78);
+    ctx.fill();
+
+    // Cap bioluminescent rim
+    ctx.strokeStyle = "rgba(110, 252, 224, 0.35)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(0, -m.h * 0.78, m.capR * 0.96, m.capR * 0.46, 0, Math.PI, 0, false);
+    ctx.stroke();
+
+    // Luminous spots
+    ctx.fillStyle = "rgba(255, 240, 195, 0.5)";
+    ctx.beginPath();
+    ctx.arc(-m.capR * 0.35, -m.h * 0.78 - m.capR * 0.18, 3.2, 0, Math.PI * 2);
+    ctx.arc(m.capR * 0.18, -m.h * 0.78 - m.capR * 0.26, 2.5, 0, Math.PI * 2);
+    ctx.arc(m.capR * 0.48, -m.h * 0.78 - m.capR * 0.1, 2.0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawCrystalCluster(c, ox, oy) {
+    ctx.save();
+    ctx.translate(c.x + ox, c.y + oy);
+    ctx.rotate(c.angle);
+    ctx.scale(c.scale, c.scale);
+
+    // Crystal glow
+    const g = ctx.createRadialGradient(0, -14, 2, 0, -14, 42);
+    g.addColorStop(0, c.hue + "55");
+    g.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, -14, 42, 0, Math.PI * 2);
+    ctx.fill();
+
+    const shards = [
+      { dx: -10, w: 8, h: 28, rot: -0.28 },
+      { dx: 0, w: 11, h: 40, rot: 0 },
+      { dx: 11, w: 7, h: 24, rot: 0.32 },
+    ];
+    for (const sh of shards) {
+      ctx.save();
+      ctx.translate(sh.dx, 0);
+      ctx.rotate(sh.rot);
+      ctx.fillStyle = c.hue;
+      ctx.globalAlpha = 0.72;
+      ctx.beginPath();
+      ctx.moveTo(-sh.w / 2, 0);
+      ctx.lineTo(0, -sh.h);
+      ctx.lineTo(sh.w / 2, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.globalAlpha = 0.35;
+      ctx.beginPath();
+      ctx.moveTo(-sh.w * 0.12, -4);
+      ctx.lineTo(0, -sh.h * 0.9);
+      ctx.lineTo(sh.w * 0.25, -4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  function drawParallaxRoots(ox, oy) {
+    ctx.save();
+    for (const rt of hangingRoots) {
+      const sway = Math.sin(time * 0.65 + rt.sway) * 8;
+      const rx = rt.x + ox;
+      const ry = oy - 10;
+
+      ctx.strokeStyle = "rgba(38, 62, 54, 0.55)";
+      ctx.lineWidth = 6;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(rx, ry);
+      ctx.bezierCurveTo(rx - rt.w * 0.3, ry + rt.len * 0.35, rx + sway, ry + rt.len * 0.7, rx + sway * 1.2, ry + rt.len);
+      ctx.stroke();
+
+      // Secondary glowing root tendril
+      ctx.strokeStyle = "rgba(78, 242, 210, 0.18)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(rx, ry);
+      ctx.bezierCurveTo(rx - rt.w * 0.3, ry + rt.len * 0.35, rx + sway, ry + rt.len * 0.7, rx + sway * 1.2, ry + rt.len);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawBackground() {
+    drawStarrySky();
+
+    // Far fungal forest silhouettes (subtle parallax)
+    const farPar = getParallaxOffset(0.06);
+    drawParallaxRoots(farPar.x, farPar.y);
+
+    const midPar = getParallaxOffset(0.11);
+    for (const m of farMushrooms) drawMushroom(m, midPar.x, midPar.y);
+
+    const cryPar = getParallaxOffset(0.15);
+    for (const c of forestCrystals) drawCrystalCluster(c, cryPar.x, cryPar.y);
 
     // Subtle astrolabe floor rings
     ctx.save();
     ctx.translate(W / 2, H / 2);
-    ctx.strokeStyle = "rgba(217, 168, 91, 0.08)";
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = "rgba(217, 168, 91, 0.09)";
+    ctx.lineWidth = 1.2;
     [130, 210, 290, 380].forEach((rad, i) => {
       ctx.beginPath();
       ctx.arc(0, 0, rad, 0, Math.PI * 2);
       ctx.stroke();
 
       const a = time * (i % 2 === 0 ? 0.08 : -0.06) + i;
-      ctx.fillStyle = "rgba(217, 168, 91, 0.16)";
+      ctx.fillStyle = "rgba(217, 168, 91, 0.18)";
       ctx.beginPath();
       ctx.arc(Math.cos(a) * rad, Math.sin(a) * rad, 3, 0, Math.PI * 2);
       ctx.fill();
@@ -690,17 +894,46 @@
       const [c, r] = key.split(",").map(Number);
       const x = c * TILE;
       const y = r * TILE;
-      ctx.fillStyle = "#0b1518";
+
+      // Soft drop shadow on interior pillars
+      if (c > 0 && c < 15 && r > 0 && r < 9) {
+        ctx.fillStyle = "rgba(0, 0, 0, 0.36)";
+        ctx.fillRect(x + 6, y + 8, TILE, TILE);
+      }
+
+      // Stone base with subtle vertical bevel
+      const wg = ctx.createLinearGradient(x, y, x, y + TILE);
+      wg.addColorStop(0, "#122126");
+      wg.addColorStop(1, "#091215");
+      ctx.fillStyle = wg;
       ctx.fillRect(x, y, TILE, TILE);
-      ctx.strokeStyle = "rgba(217, 168, 91, 0.18)";
+
+      ctx.strokeStyle = "rgba(217, 168, 91, 0.2)";
       ctx.lineWidth = 1;
       ctx.strokeRect(x + 2, y + 2, TILE - 4, TILE - 4);
-      // Moss corner accent on interior blocks
+
+      // Moss & tiny glowing shelf mushrooms on interior blocks
       if (c > 0 && c < 15 && r > 0 && r < 9) {
-        ctx.fillStyle = "rgba(62, 138, 108, 0.25)";
+        ctx.fillStyle = "rgba(62, 138, 108, 0.32)";
         ctx.beginPath();
-        ctx.arc(x + 12, y + 12, 6, 0, Math.PI * 2);
+        ctx.arc(x + 14, y + 12, 8, 0, Math.PI * 2);
+        ctx.arc(x + 26, y + 10, 5, 0, Math.PI * 2);
         ctx.fill();
+
+        if ((c + r) % 2 === 0) {
+          ctx.fillStyle = "rgba(78, 242, 210, 0.55)";
+          ctx.beginPath();
+          ctx.ellipse(x + 44, y + 46, 6, 3.2, 0, Math.PI, 0, false);
+          ctx.fill();
+        } else {
+          ctx.fillStyle = "rgba(179, 136, 255, 0.55)";
+          ctx.beginPath();
+          ctx.moveTo(x + 42, y + 50);
+          ctx.lineTo(x + 46, y + 38);
+          ctx.lineTo(x + 50, y + 50);
+          ctx.closePath();
+          ctx.fill();
+        }
       }
     }
   }
@@ -1013,7 +1246,7 @@
 
   function drawParticles() {
     for (const sp of ambientSpores) {
-      ctx.fillStyle = `rgba(110, 252, 224, ${sp.alpha * (0.6 + 0.4 * Math.sin(time * 2 + sp.phase))})`;
+      ctx.fillStyle = `rgba(${sp.color}, ${sp.alpha * (0.6 + 0.4 * Math.sin(time * 2 + sp.phase))})`;
       ctx.beginPath();
       ctx.arc(sp.x, sp.y, sp.r, 0, Math.PI * 2);
       ctx.fill();
@@ -1028,6 +1261,15 @@
     ctx.globalAlpha = 1;
   }
 
+  function drawLighting() {
+    // Soft atmospheric vignette shadow around cavern edges
+    const vig = ctx.createRadialGradient(W / 2, H / 2, H * 0.36, W / 2, H / 2, W * 0.68);
+    vig.addColorStop(0, "rgba(0, 0, 0, 0)");
+    vig.addColorStop(1, "rgba(2, 6, 9, 0.56)");
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, W, H);
+  }
+
   function render() {
     drawBackground();
     drawWalls();
@@ -1037,6 +1279,7 @@
     drawSeeds();
     drawPlayer();
     drawParticles();
+    drawLighting();
   }
 
   // Event listeners
