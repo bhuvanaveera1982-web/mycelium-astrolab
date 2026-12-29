@@ -1695,8 +1695,8 @@
     lastAngle: 0,
     rings: [
       { r: 108, tilt: 0.42, angle: 1.6, target: -Math.PI / 2, color: "#d9a85b", aligned: false },
-      { r: 76, tilt: 0.58, angle: -2.2, target: -Math.PI / 2, color: "#4ef2d2", aligned: false },
-      { r: 46, tilt: 0.72, angle: 0.8, target: -Math.PI / 2, color: "#ffe39b", aligned: false },
+      { r: 76, tilt: 0.58, angle: -2.2, target: -Math.PI / 2 + 0.65, color: "#4ef2d2", aligned: false },
+      { r: 46, tilt: 0.72, angle: 0.8, target: -Math.PI / 2 - 0.65, color: "#ffe39b", aligned: false },
     ],
   };
 
@@ -1714,15 +1714,21 @@
       if (ring.aligned) count++;
     }
     if (astroStatusEl) {
-      astroStatusEl.textContent = count === 3
-        ? "✦ All 3 Stars Aligned — Harmonic Sync!"
-        : `Stars Aligned: ${count} / 3`;
-      astroStatusEl.style.color = count === 3 ? "#ffe39b" : "#4ef2d2";
+      if (count === 3) {
+        astroStatusEl.textContent = "✦ Constellation Locked: The Mycelium Crown!";
+        astroStatusEl.style.color = "#ffe39b";
+      } else if (count === 0) {
+        astroStatusEl.textContent = "Bearing misaligned — align stars to ghost markers (0 / 3)";
+        astroStatusEl.style.color = "#ffb38a";
+      } else {
+        astroStatusEl.textContent = `Constellation forming — ${count} / 3 stars locked`;
+        astroStatusEl.style.color = "#4ef2d2";
+      }
     }
     if (count === 3 && !astrolabe.solved) {
       astrolabe.solved = true;
       AudioFX.gateOpen();
-      showToast("Astrolabe Aligned!");
+      showToast("Constellation Discovered!");
     } else if (count < 3) {
       astrolabe.solved = false;
     }
@@ -1766,6 +1772,46 @@
     astroCtx.lineTo(cx + 7, cy - 134);
     astroCtx.closePath();
     astroCtx.fill();
+    astroCtx.restore();
+
+    // Draw ghost target markers & current star positions for constellation lines
+    const targetPts = [];
+    const currentPts = [];
+    astrolabe.rings.forEach((ring, i) => {
+      const wobble = Math.sin(time * (0.9 + i * 0.25) + i) * 0.04;
+      const ry = ring.r * (ring.tilt + wobble);
+      targetPts.push({ x: cx + Math.cos(ring.target) * ring.r, y: cy + Math.sin(ring.target) * ry });
+      currentPts.push({ x: cx + Math.cos(ring.angle) * ring.r, y: cy + Math.sin(ring.angle) * ry, aligned: ring.aligned });
+    });
+
+    // Ghost target constellation outline
+    astroCtx.save();
+    astroCtx.strokeStyle = "rgba(255, 227, 155, 0.22)";
+    astroCtx.lineWidth = 1.5;
+    astroCtx.setLineDash([4, 5]);
+    astroCtx.beginPath();
+    targetPts.forEach((pt, i) => (i === 0 ? astroCtx.moveTo(pt.x, pt.y) : astroCtx.lineTo(pt.x, pt.y)));
+    astroCtx.closePath();
+    astroCtx.stroke();
+    astroCtx.setLineDash([]);
+    targetPts.forEach((pt) => {
+      astroCtx.strokeStyle = "rgba(255, 227, 155, 0.55)";
+      astroCtx.lineWidth = 1.5;
+      astroCtx.beginPath();
+      astroCtx.arc(pt.x, pt.y, 9, 0, Math.PI * 2);
+      astroCtx.stroke();
+    });
+
+    // Live constellation connection lines between the 3 orbiting stars
+    astroCtx.strokeStyle = astrolabe.solved ? "#ffe39b" : "rgba(78, 242, 210, 0.55)";
+    astroCtx.lineWidth = astrolabe.solved ? 3 : 1.8;
+    astroCtx.shadowColor = astrolabe.solved ? "#ffe39b" : "#4ef2d2";
+    astroCtx.shadowBlur = astrolabe.solved ? 16 : 6;
+    if (!astrolabe.solved) astroCtx.setLineDash([6, 4]);
+    astroCtx.beginPath();
+    currentPts.forEach((pt, i) => (i === 0 ? astroCtx.moveTo(pt.x, pt.y) : astroCtx.lineTo(pt.x, pt.y)));
+    astroCtx.closePath();
+    astroCtx.stroke();
     astroCtx.restore();
 
     // Draw 3D-tilted altitude rings
