@@ -18,6 +18,7 @@
       </div>
       <div class="hud-right">
         <span id="carry-indicator" class="carry-pill hidden">● Lumen Seed</span>
+        <button id="btn-astrolabe" class="icon-btn" title="Open Astrolabe (Tab)" aria-label="Open Astrolabe">✦</button>
         <button id="btn-mute" class="icon-btn" title="Toggle Sound (M)" aria-label="Toggle Sound">🔊</button>
         <button id="btn-restart" class="icon-btn" title="Restart Chamber (R)" aria-label="Restart Chamber">↻</button>
       </div>
@@ -98,6 +99,23 @@
       <!-- Chamber Clear Toast -->
       <div id="chamber-toast" class="toast hidden">
         <span id="toast-label">Chamber Awakened</span>
+      </div>
+
+      <!-- Magical Astrolabe Overlay -->
+      <div id="overlay-astrolabe" class="overlay">
+        <div class="overlay-card astrolabe-card">
+          <div class="eyebrow">CELESTIAL INSTRUMENT • G0900</div>
+          <h2 class="panel-title">Magical Astrolabe</h2>
+          <p class="subtitle small">
+            Drag or click each tilted brass altitude ring to align all 3 stars with the golden meridian.
+          </p>
+          <canvas id="astrolabe-canvas" width="380" height="300"></canvas>
+          <div id="astrolabe-status" class="astrolabe-status">Stars Aligned: 0 / 3</div>
+          <div class="astrolabe-actions">
+            <button id="btn-astro-switch" class="secondary-btn">⟳ Auto-Step Switch</button>
+            <button id="btn-astro-close" class="primary-btn">Close</button>
+          </div>
+        </div>
       </div>
 
       <!-- Pause Overlay -->

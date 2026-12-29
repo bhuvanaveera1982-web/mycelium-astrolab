@@ -38,6 +38,14 @@
   const settingSfx = document.getElementById("setting-sfx");
   const settingSprint = document.getElementById("setting-sprint");
 
+  const btnAstrolabe = document.getElementById("btn-astrolabe");
+  const overlayAstrolabe = document.getElementById("overlay-astrolabe");
+  const astroCanvas = document.getElementById("astrolabe-canvas");
+  const astroCtx = astroCanvas ? astroCanvas.getContext("2d") : null;
+  const astroStatusEl = document.getElementById("astrolabe-status");
+  const btnAstroSwitch = document.getElementById("btn-astro-switch");
+  const btnAstroClose = document.getElementById("btn-astro-close");
+
   const overlayPause = document.getElementById("overlay-pause");
   const btnResume = document.getElementById("btn-resume");
   const btnPauseRestart = document.getElementById("btn-pause-restart");
@@ -1676,12 +1684,239 @@
 
   // Boot
   loadLevel(0, true);
+
+  // =========================================================
+  // Magical 3D-Style Interactive Astrolabe
+  // =========================================================
+  const astrolabe = {
+    open: false,
+    solved: false,
+    dragRing: -1,
+    lastAngle: 0,
+    rings: [
+      { r: 108, tilt: 0.42, angle: 1.6, target: -Math.PI / 2, color: "#d9a85b", aligned: false },
+      { r: 76, tilt: 0.58, angle: -2.2, target: -Math.PI / 2, color: "#4ef2d2", aligned: false },
+      { r: 46, tilt: 0.72, angle: 0.8, target: -Math.PI / 2, color: "#ffe39b", aligned: false },
+    ],
+  };
+
+  function normAngle(a) {
+    while (a > Math.PI) a -= Math.PI * 2;
+    while (a < -Math.PI) a += Math.PI * 2;
+    return a;
+  }
+
+  function updateAstrolabeAlignment() {
+    let count = 0;
+    for (const ring of astrolabe.rings) {
+      const diff = Math.abs(normAngle(ring.angle - ring.target));
+      ring.aligned = diff < 0.24;
+      if (ring.aligned) count++;
+    }
+    if (astroStatusEl) {
+      astroStatusEl.textContent = count === 3
+        ? "✦ All 3 Stars Aligned — Harmonic Sync!"
+        : `Stars Aligned: ${count} / 3`;
+      astroStatusEl.style.color = count === 3 ? "#ffe39b" : "#4ef2d2";
+    }
+    if (count === 3 && !astrolabe.solved) {
+      astrolabe.solved = true;
+      AudioFX.gateOpen();
+      showToast("Astrolabe Aligned!");
+    } else if (count < 3) {
+      astrolabe.solved = false;
+    }
+  }
+
+  function drawAstrolabe() {
+    if (!astrolabe.open || !astroCtx) return;
+    const w = astroCanvas.width;
+    const h = astroCanvas.height;
+    const cx = w / 2;
+    const cy = h / 2;
+
+    astroCtx.clearRect(0, 0, w, h);
+
+    // Subtle background starfield
+    astroCtx.fillStyle = "rgba(255, 240, 200, 0.35)";
+    for (let i = 0; i < 18; i++) {
+      const sx = ((i * 73) % (w - 20)) + 10;
+      const sy = ((i * 47) % (h - 20)) + 10;
+      astroCtx.beginPath();
+      astroCtx.arc(sx, sy, 1 + (i % 2) * 0.6, 0, Math.PI * 2);
+      astroCtx.fill();
+    }
+
+    // Golden meridian target line
+    astroCtx.save();
+    astroCtx.strokeStyle = astrolabe.solved ? "#ffe39b" : "rgba(245, 210, 142, 0.45)";
+    astroCtx.lineWidth = astrolabe.solved ? 2.5 : 1.5;
+    astroCtx.setLineDash([4, 4]);
+    astroCtx.beginPath();
+    astroCtx.moveTo(cx, cy - 128);
+    astroCtx.lineTo(cx, cy + 128);
+    astroCtx.stroke();
+    astroCtx.setLineDash([]);
+
+    // Top meridian pointer triangle
+    astroCtx.fillStyle = "#ffe39b";
+    astroCtx.beginPath();
+    astroCtx.moveTo(cx, cy - 122);
+    astroCtx.lineTo(cx - 7, cy - 134);
+    astroCtx.lineTo(cx + 7, cy - 134);
+    astroCtx.closePath();
+    astroCtx.fill();
+    astroCtx.restore();
+
+    // Draw 3D-tilted altitude rings
+    astrolabe.rings.forEach((ring, i) => {
+      astroCtx.save();
+      astroCtx.translate(cx, cy);
+      const wobble = Math.sin(time * (0.9 + i * 0.25) + i) * 0.04;
+      const ry = ring.r * (ring.tilt + wobble);
+
+      // Ring shadow/glow
+      astroCtx.strokeStyle = ring.aligned ? "rgba(255, 227, 155, 0.85)" : ring.color;
+      astroCtx.lineWidth = ring.aligned ? 4 : 3;
+      astroCtx.shadowColor = ring.aligned ? "#ffe39b" : ring.color;
+      astroCtx.shadowBlur = ring.aligned ? 14 : 6;
+      astroCtx.beginPath();
+      astroCtx.ellipse(0, 0, ring.r, ry, 0, 0, Math.PI * 2);
+      astroCtx.stroke();
+      astroCtx.shadowBlur = 0;
+
+      // Degree tick marks around ellipse
+      astroCtx.strokeStyle = "rgba(245, 210, 142, 0.35)";
+      astroCtx.lineWidth = 1;
+      for (let t = 0; t < 12; t++) {
+        const a = ring.angle + (t * Math.PI * 2) / 12;
+        const x1 = Math.cos(a) * (ring.r - 4);
+        const y1 = Math.sin(a) * (ry - 3);
+        const x2 = Math.cos(a) * (ring.r + 4);
+        const y2 = Math.sin(a) * (ry + 3);
+        astroCtx.beginPath();
+        astroCtx.moveTo(x1, y1);
+        astroCtx.lineTo(x2, y2);
+        astroCtx.stroke();
+      }
+
+      // Orbiting star indicator
+      const sx = Math.cos(ring.angle) * ring.r;
+      const sy = Math.sin(ring.angle) * ry;
+      astroCtx.fillStyle = ring.aligned ? "#ffe39b" : "#4ef2d2";
+      astroCtx.shadowColor = ring.aligned ? "#ffe39b" : "#4ef2d2";
+      astroCtx.shadowBlur = 12;
+      astroCtx.beginPath();
+      astroCtx.arc(sx, sy, ring.aligned ? 8 : 6.5, 0, Math.PI * 2);
+      astroCtx.fill();
+      astroCtx.shadowBlur = 0;
+
+      astroCtx.fillStyle = "#ffffff";
+      astroCtx.beginPath();
+      astroCtx.arc(sx, sy, 2.5, 0, Math.PI * 2);
+      astroCtx.fill();
+      astroCtx.restore();
+    });
+
+    // Center brass core
+    astroCtx.save();
+    astroCtx.translate(cx, cy);
+    const coreGlow = astroCtx.createRadialGradient(0, 0, 2, 0, 0, 22);
+    coreGlow.addColorStop(0, astrolabe.solved ? "#ffe39b" : "#4ef2d2");
+    coreGlow.addColorStop(1, "rgba(0,0,0,0)");
+    astroCtx.fillStyle = coreGlow;
+    astroCtx.beginPath();
+    astroCtx.arc(0, 0, 22, 0, Math.PI * 2);
+    astroCtx.fill();
+    astroCtx.fillStyle = "#162a30";
+    astroCtx.strokeStyle = "#f5d28e";
+    astroCtx.lineWidth = 2;
+    astroCtx.beginPath();
+    astroCtx.arc(0, 0, 9, 0, Math.PI * 2);
+    astroCtx.fill();
+    astroCtx.stroke();
+    astroCtx.restore();
+  }
+
+  function setAstrolabeOpen(open) {
+    astrolabe.open = open;
+    if (overlayAstrolabe) overlayAstrolabe.classList.toggle("visible", open);
+    if (open) {
+      keys.clear();
+      updateAstrolabeAlignment();
+    }
+    AudioFX.rotate();
+  }
+
+  if (btnAstrolabe) btnAstrolabe.addEventListener("click", () => setAstrolabeOpen(!astrolabe.open));
+  if (btnAstroClose) btnAstroClose.addEventListener("click", () => setAstrolabeOpen(false));
+  if (btnAstroSwitch) {
+    btnAstroSwitch.addEventListener("click", () => {
+      const targetRing = astrolabe.rings.find((r) => !r.aligned) || astrolabe.rings[0];
+      targetRing.angle = targetRing.target;
+      AudioFX.pickup();
+      updateAstrolabeAlignment();
+    });
+  }
+
+  if (astroCanvas) {
+    const getPos = (e) => {
+      const rect = astroCanvas.getBoundingClientRect();
+      return {
+        x: ((e.clientX - rect.left) / rect.width) * astroCanvas.width - astroCanvas.width / 2,
+        y: ((e.clientY - rect.top) / rect.height) * astroCanvas.height - astroCanvas.height / 2,
+      };
+    };
+
+    astroCanvas.addEventListener("pointerdown", (e) => {
+      const p = getPos(e);
+      let best = -1;
+      let bestDiff = 26;
+      astrolabe.rings.forEach((ring, i) => {
+        const d = Math.hypot(p.x, p.y / ring.tilt);
+        const diff = Math.abs(d - ring.r);
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          best = i;
+        }
+      });
+      if (best >= 0) {
+        astrolabe.dragRing = best;
+        astrolabe.lastAngle = Math.atan2(p.y / astrolabe.rings[best].tilt, p.x);
+        astroCanvas.setPointerCapture(e.pointerId);
+        AudioFX.rotate();
+      }
+    });
+
+    astroCanvas.addEventListener("pointermove", (e) => {
+      if (astrolabe.dragRing < 0) return;
+      const p = getPos(e);
+      const ring = astrolabe.rings[astrolabe.dragRing];
+      const ang = Math.atan2(p.y / ring.tilt, p.x);
+      ring.angle += normAngle(ang - astrolabe.lastAngle);
+      astrolabe.lastAngle = ang;
+      updateAstrolabeAlignment();
+    });
+
+    astroCanvas.addEventListener("pointerup", () => {
+      astrolabe.dragRing = -1;
+    });
+  }
+
+  window.addEventListener("keydown", (e) => {
+    if (e.code === "Tab") {
+      e.preventDefault();
+      setAstrolabeOpen(!astrolabe.open);
+    }
+  });
+
   let last = performance.now();
   function loop(now) {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     update(dt);
     render();
+    drawAstrolabe();
     requestAnimationFrame(loop);
   }
   requestAnimationFrame(loop);
