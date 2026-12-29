@@ -83,6 +83,32 @@ html, body {
   text-align: center;
 }
 
+.hud-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 240px;
+}
+
+.progress-track {
+  width: 100%;
+  max-width: 260px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+  border: 1px solid rgba(217, 168, 91, 0.25);
+}
+
+.progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--teal), var(--brass-bright));
+  box-shadow: 0 0 10px rgba(78, 242, 210, 0.65);
+  transition: width 0.28s ease-out;
+}
+
 .carry-pill {
   font-size: 12px;
   font-weight: 600;

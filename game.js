@@ -11,6 +11,7 @@
   // UI elements
   const chamberTitleEl = document.getElementById("chamber-title");
   const objectiveTextEl = document.getElementById("objective-text");
+  const progressFillEl = document.getElementById("progress-fill");
   const carryIndicatorEl = document.getElementById("carry-indicator");
   const levelDotsEl = document.getElementById("level-dots");
   const hintTextEl = document.getElementById("hint-text");
@@ -509,6 +510,10 @@
     objectiveTextEl.textContent = state.gateOpen
       ? "Enter the glowing eastern gate!"
       : `${state.def.objective} (${powered}/${targets.length})`;
+    if (progressFillEl) {
+      const pct = targets.length > 0 ? Math.round((powered / targets.length) * 100) : 0;
+      progressFillEl.style.width = `${pct}%`;
+    }
     hintTextEl.textContent = state.def.hint;
     carryIndicatorEl.classList.toggle("hidden", !state.player.carryingSeed);
 
