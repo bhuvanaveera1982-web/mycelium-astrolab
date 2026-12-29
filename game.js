@@ -55,6 +55,7 @@
   let paused = false;
   let hoverTarget = null;
   let camShake = 0;
+  let hazardFlash = 0;
   let masterVolume = 0.8;
   let sprintEnabled = true;
 
@@ -132,9 +133,9 @@
   //   target: gate rune that must be powered to unlock the chamber exit
   const LEVELS = [
     {
-      name: "I. The Atrium",
-      objective: "Rotate the brass relay to guide starlight into the gate rune",
-      hint: "Walk to the brass relay and press Space / E (or click it) to rotate",
+      name: "I. The Atrium (Tutorial)",
+      objective: "Step 1: Walk east with WASD / Arrows to the brass relay",
+      hint: "Tutorial: [WASD/Arrows] Move • [E/Click] Rotate Relay • [Tab] Astrolabe • [J] Jump",
       spawn: { c: 2, r: 5 },
       gate: { c: 14, r: 5 },
       walls: [
@@ -149,6 +150,7 @@
       ],
       seeds: [],
       hazards: [{ c: 5, r: 2 }, { c: 12, r: 8 }],
+      isTutorial: true,
     },
     {
       name: "II. Twin Rings",
@@ -375,6 +377,7 @@
       },
       nearInteractable: null,
       prevPoweredCount: 0,
+      tutStep: 0, // 0: move, 1: rotate relay, 2: enter gate
     };
   }
 
@@ -517,9 +520,15 @@
     chamberTitleEl.textContent = state.def.name;
     const targets = state.nodes.filter((n) => n.type === "target");
     const powered = targets.filter((t) => t.powered).length;
-    objectiveTextEl.textContent = state.gateOpen
-      ? "Enter the glowing eastern gate!"
-      : `${state.def.objective} (${powered}/${targets.length})`;
+    if (state.def.isTutorial && !state.gateOpen) {
+      objectiveTextEl.textContent = state.tutStep === 0
+        ? "Checkpoint 1/3: Move east [WASD / Arrows] toward the relay"
+        : "Checkpoint 2/3: Press [E / Click] on the brass relay to align the beam";
+    } else {
+      objectiveTextEl.textContent = state.gateOpen
+        ? (state.def.isTutorial ? "Checkpoint 3/3: Enter the glowing eastern gate!" : "Enter the glowing eastern gate!")
+        : `${state.def.objective} (${powered}/${targets.length})`;
+    }
     if (progressFillEl) {
       const pct = targets.length > 0 ? Math.round((powered / targets.length) * 100) : 0;
       progressFillEl.style.width = `${pct}%`;
@@ -761,22 +770,35 @@
       a.y = Math.max(TILE + 20, Math.min(H - TILE - 20, a.y));
     }
 
+    if (state.def.isTutorial && !state.gateOpen) {
+      if (state.tutStep === 0 && p.x > 330) {
+        state.tutStep = 1;
+        AudioFX.pickup();
+        showToast("Checkpoint 1 ✓ — Rotate the Brass Relay [E / Click]");
+        updateHUD();
+      }
+    }
+
     // Check dormant spore warning zones
+    hazardFlash = Math.max(0, hazardFlash - dt * 2.5);
     for (const h of state.hazards) {
       if (h.cooldown > 0) h.cooldown -= dt;
       const hp = tileCenter(h.c, h.r);
       const dx = p.x - hp.x;
       const dy = p.y - hp.y;
       const dist = Math.hypot(dx, dy);
-      if (dist < 32 && p.z < 10 && h.cooldown <= 0) {
+      h.warning = dist < 58 && p.z < 10;
+      if (dist < 28 && p.z < 10 && h.cooldown <= 0) {
         h.cooldown = 1.4;
         const nx = dx / (dist || 1);
         const ny = dy / (dist || 1);
-        p.vx += nx * 190;
-        p.vy += ny * 190;
+        p.vx += nx * 185;
+        p.vy += ny * 185;
         camShake = Math.max(camShake, 5);
+        hazardFlash = 0.65;
+        AudioFX.tone(150, 0.22, "sawtooth", 0.06, -50);
         spawnBurst(hp.x, hp.y, "#ff7b6b", 12);
-        showToast("⚠ Dormant Spore Zone — Keep Clear!");
+        showToast("⚠ Dormant Spore Zone — Jump [J] or Skirt Around!");
       }
     }
 
@@ -1510,6 +1532,15 @@
     vig.addColorStop(1, "rgba(2, 6, 9, 0.56)");
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, W, H);
+
+    // Subtle coral flash on hazard contact
+    if (hazardFlash > 0.01) {
+      const hf = ctx.createRadialGradient(W / 2, H / 2, H * 0.25, W / 2, H / 2, W * 0.65);
+      hf.addColorStop(0, "rgba(255, 90, 75, 0)");
+      hf.addColorStop(1, `rgba(255, 90, 75, ${hazardFlash * 0.4})`);
+      ctx.fillStyle = hf;
+      ctx.fillRect(0, 0, W, H);
+    }
   }
 
   function drawInteractPrompt() {
@@ -1574,12 +1605,13 @@
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Dormant spore pod bulb
-      ctx.fillStyle = "#3a1b24";
-      ctx.strokeStyle = "#ff8570";
+      // Dormant spore pod bulb (swells during proximity warning)
+      const bulbR = h.warning ? 12.5 + Math.sin(time * 16) * 1.5 : 11;
+      ctx.fillStyle = h.warning ? "#52212c" : "#3a1b24";
+      ctx.strokeStyle = h.warning ? "#ff9f85" : "#ff8570";
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(0, 0, 11, 0, Math.PI * 2);
+      ctx.arc(0, 0, bulbR, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
@@ -1588,6 +1620,13 @@
       ctx.arc(-3, -3, 2.5, 0, Math.PI * 2);
       ctx.arc(4, 2, 2, 0, Math.PI * 2);
       ctx.fill();
+
+      if (h.warning) {
+        ctx.fillStyle = "#ffe39b";
+        ctx.font = "700 14px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("!", 0, -22 + Math.sin(time * 12) * 2);
+      }
 
       ctx.restore();
     }
