@@ -1,0 +1,1132 @@
+(() => {
+  "use strict";
+
+  const canvas = document.getElementById("game-canvas");
+  const ctx = canvas.getContext("2d");
+
+  const W = canvas.width;   // 960
+  const H = canvas.height;  // 600
+  const TILE = 60;          // 16 x 10 grid
+
+  // UI elements
+  const chamberTitleEl = document.getElementById("chamber-title");
+  const objectiveTextEl = document.getElementById("objective-text");
+  const carryIndicatorEl = document.getElementById("carry-indicator");
+  const levelDotsEl = document.getElementById("level-dots");
+  const hintTextEl = document.getElementById("hint-text");
+  const overlayTitle = document.getElementById("overlay-title");
+  const overlayVictory = document.getElementById("overlay-victory");
+  const victoryStatsEl = document.getElementById("victory-stats");
+  const toastEl = document.getElementById("chamber-toast");
+  const toastLabelEl = document.getElementById("toast-label");
+  const btnStart = document.getElementById("btn-start");
+  const btnReplay = document.getElementById("btn-replay");
+  const btnRestart = document.getElementById("btn-restart");
+  const btnMute = document.getElementById("btn-mute");
+
+  // Directions: 0 = N, 1 = E, 2 = S, 3 = W
+  const DIRS = [
+    { dx: 0, dy: -1 },
+    { dx: 1, dy: 0 },
+    { dx: 0, dy: 1 },
+    { dx: -1, dy: 0 },
+  ];
+
+  // Minimal procedural Web Audio synthesizer
+  const AudioFX = {
+    ctx: null,
+    muted: false,
+    ensure() {
+      if (this.muted) return null;
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return null;
+        this.ctx = new AC();
+      }
+      if (this.ctx.state === "suspended") this.ctx.resume();
+      return this.ctx;
+    },
+    tone(freq, dur = 0.14, type = "sine", vol = 0.08, slide = 0) {
+      const ac = this.ensure();
+      if (!ac) return;
+      const now = ac.currentTime;
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      if (slide) osc.frequency.exponentialRampToValueAtTime(freq + slide, now + dur);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(vol, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now);
+      osc.stop(now + dur + 0.02);
+    },
+    rotate() {
+      this.tone(240, 0.09, "triangle", 0.09, 60);
+    },
+    pickup() {
+      this.tone(420, 0.14, "sine", 0.08, 180);
+      setTimeout(() => this.tone(640, 0.18, "sine", 0.06, 90), 55);
+    },
+    plant() {
+      this.tone(520, 0.16, "triangle", 0.09, -120);
+      setTimeout(() => this.tone(330, 0.22, "sine", 0.08, 0), 60);
+    },
+    power() {
+      this.tone(392, 0.24, "sine", 0.08, 0);
+      setTimeout(() => this.tone(587.3, 0.3, "sine", 0.06, 0), 80);
+    },
+    gateOpen() {
+      [261.6, 329.6, 392, 523.3, 659.3].forEach((f, i) => {
+        setTimeout(() => this.tone(f, 0.55, "sine", 0.07, 0), i * 80);
+      });
+    },
+    stepChamber() {
+      [330, 440, 554.4, 659.3].forEach((f, i) => {
+        setTimeout(() => this.tone(f, 0.35, "triangle", 0.05, 0), i * 65);
+      });
+    },
+  };
+
+  // 5 handcrafted chambers (16x10 tiles)
+  // Node types:
+  //   source: emits mycelium beam in `dir`
+  //   relay:  rotatable brass node; accepts beam from any open port, re-emits through `ports` (rotated by `rot`)
+  //   socket: needs a Lumen Seed planted inside to act as a powered rune / bridge (emits to all 4 dirs once seeded)
+  //   target: gate rune that must be powered to unlock the chamber exit
+  const LEVELS = [
+    {
+      name: "I. The Atrium",
+      objective: "Rotate the brass relay to guide starlight into the gate rune",
+      hint: "Walk to the brass relay and press Space / E (or click it) to rotate",
+      spawn: { c: 2, r: 5 },
+      gate: { c: 14, r: 5 },
+      walls: [
+        [7, 2], [7, 3], [7, 7], [7, 8],
+        [11, 2], [11, 8],
+      ],
+      nodes: [
+        { type: "source", c: 3, r: 5, dir: 1 },
+        // Straight relay: starts vertical [0,2], rotate once to horizontal [1,3]
+        { type: "relay", c: 8, r: 5, basePorts: [0, 2], rot: 0 },
+        { type: "target", c: 12, r: 5 },
+      ],
+      seeds: [],
+    },
+    {
+      name: "II. Twin Rings",
+      objective: "Align both relays so the mycelium split powers both gate runes",
+      hint: "The T-relay splits a single beam into three directions",
+      spawn: { c: 2, r: 5 },
+      gate: { c: 14, r: 5 },
+      walls: [
+        [6, 1], [6, 2], [6, 8],
+        [10, 4], [10, 5], [10, 6],
+      ],
+      nodes: [
+        { type: "source", c: 2, r: 2, dir: 2 },
+        // Corner relay: base [1,2] (E,S)
+        { type: "relay", c: 2, r: 5, basePorts: [0, 1], rot: 2 },
+        // T-splitter: base [0,2,3] (N,S,W) -> rotate to [0,1,2,3]? Use [0,2,3] so it connects W->N+S
+        { type: "relay", c: 8, r: 5, basePorts: [0, 1, 2], rot: 1 },
+        { type: "target", c: 8, r: 2 },
+        { type: "target", c: 8, r: 8 },
+      ],
+      seeds: [],
+    },
+    {
+      name: "III. The Seed Vault",
+      objective: "Carry the Lumen Seed to the empty socket to bridge the circuit",
+      hint: "Press Space / E near the glowing teal seed to pick it up",
+      spawn: { c: 2, r: 5 },
+      gate: { c: 14, r: 5 },
+      walls: [
+        [5, 2], [5, 3], [5, 4],
+        [10, 6], [10, 7], [10, 8],
+      ],
+      nodes: [
+        { type: "source", c: 2, r: 2, dir: 1 },
+        { type: "relay", c: 8, r: 2, basePorts: [1, 2], rot: 2 },
+        { type: "socket", c: 8, r: 5, seeded: false },
+        { type: "target", c: 8, r: 8 },
+        { type: "target", c: 12, r: 5 },
+      ],
+      seeds: [{ c: 3, r: 7 }],
+    },
+    {
+      name: "IV. Refractory Hall",
+      objective: "Plant the seed and align all three brass relays",
+      hint: "Check both vertical and horizontal lines around the stone pillars",
+      spawn: { c: 1, r: 8 },
+      gate: { c: 14, r: 2 },
+      walls: [
+        [4, 4], [4, 5],
+        [8, 1], [8, 2], [8, 8],
+        [11, 5], [11, 6],
+      ],
+      nodes: [
+        { type: "source", c: 2, r: 2, dir: 2 },
+        { type: "relay", c: 2, r: 6, basePorts: [0, 1], rot: 1 },
+        { type: "socket", c: 6, r: 6, seeded: false },
+        { type: "relay", c: 6, r: 3, basePorts: [1, 2], rot: 3 },
+        { type: "relay", c: 10, r: 3, basePorts: [0, 1, 2, 3], rot: 0 },
+        { type: "target", c: 10, r: 7 },
+        { type: "target", c: 13, r: 3 },
+      ],
+      seeds: [{ c: 13, r: 7 }],
+    },
+    {
+      name: "V. The Grand Astrolab",
+      objective: "Unite twin seeds and all astrolabe relays to awaken G0900",
+      hint: "Each socket broadcasts starlight in all four cardinal directions",
+      spawn: { c: 1, r: 5 },
+      gate: { c: 14, r: 5 },
+      walls: [
+        [4, 1], [4, 8],
+        [7, 4], [8, 4],
+        [11, 1], [11, 8],
+      ],
+      nodes: [
+        { type: "source", c: 2, r: 2, dir: 1 },
+        { type: "relay", c: 6, r: 2, basePorts: [1, 2, 3], rot: 1 },
+        { type: "socket", c: 6, r: 6, seeded: false },
+        { type: "relay", c: 10, r: 2, basePorts: [1, 2], rot: 0 },
+        { type: "socket", c: 10, r: 6, seeded: false },
+        { type: "target", c: 13, r: 2 },
+        { type: "target", c: 13, r: 6 },
+        { type: "target", c: 2, r: 6 },
+      ],
+      seeds: [
+        { c: 3, r: 8 },
+        { c: 12, r: 8 },
+      ],
+    },
+  ];
+
+  // Game state
+  let mode = "title"; // "title" | "playing" | "transition" | "victory"
+  let levelIdx = 0;
+  let state = null;
+  let time = 0;
+  let totalRotations = 0;
+  let startTimeMs = 0;
+  let toastTimer = 0;
+  let transitionTimer = 0;
+
+  // Ambient drifting spores
+  const ambientSpores = Array.from({ length: 42 }, () => ({
+    x: Math.random() * W,
+    y: Math.random() * H,
+    r: 1 + Math.random() * 2.2,
+    vx: (Math.random() - 0.5) * 10,
+    vy: -6 - Math.random() * 12,
+    alpha: 0.15 + Math.random() * 0.45,
+    phase: Math.random() * Math.PI * 2,
+  }));
+
+  // Burst particles for feedback
+  let particles = [];
+  let trail = [];
+
+  // Input
+  const keys = new Set();
+
+  function tileCenter(c, r) {
+    return { x: c * TILE + TILE / 2, y: r * TILE + TILE / 2 };
+  }
+
+  function cloneLevel(idx) {
+    const def = LEVELS[idx];
+    const walls = new Set();
+    // Perimeter walls
+    for (let c = 0; c < 16; c++) {
+      walls.add(`${c},0`);
+      walls.add(`${c},9`);
+    }
+    for (let r = 0; r < 10; r++) {
+      walls.add(`0,${r}`);
+      walls.add(`15,${r}`);
+    }
+    // Interior walls
+    for (const [c, r] of def.walls) walls.add(`${c},${r}`);
+
+    const spawnPos = tileCenter(def.spawn.c, def.spawn.r);
+    return {
+      def,
+      walls,
+      nodes: def.nodes.map((n) => ({
+        ...n,
+        powered: false,
+        visualAngle: (n.rot || 0) * (Math.PI / 2),
+        pulse: 0,
+      })),
+      seeds: def.seeds.map((s) => ({ ...s, carried: false, planted: false })),
+      beams: [],
+      gateOpen: false,
+      gateProgress: 0,
+      player: {
+        x: spawnPos.x,
+        y: spawnPos.y,
+        vx: 0,
+        vy: 0,
+        radius: 14,
+        facing: 0,
+        carryingSeed: null,
+      },
+      nearInteractable: null,
+      prevPoweredCount: 0,
+    };
+  }
+
+  function loadLevel(idx, silent = false) {
+    levelIdx = idx;
+    state = cloneLevel(idx);
+    particles = [];
+    trail = [];
+    recomputeBeams(true);
+    updateHUD();
+    if (!silent) AudioFX.stepChamber();
+  }
+
+  function getPorts(node) {
+    if (node.type === "source") return [node.dir];
+    if (node.type === "relay") return node.basePorts.map((p) => (p + node.rot) % 4);
+    if (node.type === "socket") return node.seeded ? [0, 1, 2, 3] : [];
+    return [];
+  }
+
+  function recomputeBeams(initial = false) {
+    const nodes = state.nodes;
+    const nodeAt = new Map();
+    for (const n of nodes) {
+      nodeAt.set(`${n.c},${n.r}`, n);
+      n.powered = n.type === "source";
+    }
+
+    const beams = [];
+    const visitedRays = new Set();
+    const queue = [];
+
+    for (const n of nodes) {
+      if (n.type === "source") {
+        queue.push({ from: n, dir: n.dir });
+      }
+    }
+
+    while (queue.length > 0) {
+      const { from, dir } = queue.shift();
+      const rayKey = `${from.c},${from.r},${dir}`;
+      if (visitedRays.has(rayKey)) continue;
+      visitedRays.add(rayKey);
+
+      const { dx, dy } = DIRS[dir];
+      let c = from.c + dx;
+      let r = from.r + dy;
+      let hit = null;
+
+      while (c >= 0 && c < 16 && r >= 0 && r < 10) {
+        if (state.walls.has(`${c},${r}`)) break;
+        const n = nodeAt.get(`${c},${r}`);
+        if (n) {
+          hit = n;
+          break;
+        }
+        c += dx;
+        r += dy;
+      }
+
+      const start = tileCenter(from.c, from.r);
+      const end = hit ? tileCenter(hit.c, hit.r) : tileCenter(c - dx, r - dy);
+      beams.push({ x1: start.x, y1: start.y, x2: end.x, y2: end.y, hit: Boolean(hit) });
+
+      if (hit) {
+        const opp = (dir + 2) % 4;
+        if (hit.type === "target") {
+          hit.powered = true;
+        } else if (hit.type === "socket" && hit.seeded) {
+          hit.powered = true;
+          for (const outDir of [0, 1, 2, 3]) {
+            if (outDir !== opp) queue.push({ from: hit, dir: outDir });
+          }
+        } else if (hit.type === "relay") {
+          const ports = getPorts(hit);
+          if (ports.includes(opp)) {
+            hit.powered = true;
+            for (const outDir of ports) {
+              if (outDir !== opp) queue.push({ from: hit, dir: outDir });
+            }
+          }
+        }
+      }
+    }
+
+    state.beams = beams;
+
+    const targets = nodes.filter((n) => n.type === "target");
+    const poweredTargets = targets.filter((t) => t.powered).length;
+    const allPowered = targets.length > 0 && poweredTargets === targets.length;
+
+    if (!initial && poweredTargets > state.prevPoweredCount) {
+      AudioFX.power();
+      const newly = targets.find((t) => t.powered);
+      if (newly) {
+        const p = tileCenter(newly.c, newly.r);
+        spawnBurst(p.x, p.y, "#4ef2d2", 14);
+      }
+    }
+    state.prevPoweredCount = poweredTargets;
+
+    if (allPowered && !state.gateOpen) {
+      state.gateOpen = true;
+      const g = tileCenter(state.def.gate.c, state.def.gate.r);
+      spawnBurst(g.x, g.y, "#ffe39b", 26);
+      if (!initial) {
+        AudioFX.gateOpen();
+        showToast("Gate Awakened — Proceed East");
+      }
+    } else if (!allPowered) {
+      state.gateOpen = false;
+    }
+
+    updateHUD();
+  }
+
+  function spawnBurst(x, y, color, count = 12) {
+    for (let i = 0; i < count; i++) {
+      const a = (Math.PI * 2 * i) / count + Math.random() * 0.4;
+      const spd = 40 + Math.random() * 90;
+      particles.push({
+        x, y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        life: 0.45 + Math.random() * 0.35,
+        maxLife: 0.8,
+        r: 2 + Math.random() * 2.5,
+        color,
+      });
+    }
+  }
+
+  function showToast(text) {
+    toastLabelEl.textContent = text;
+    toastEl.classList.remove("hidden");
+    toastTimer = 2.6;
+  }
+
+  function updateHUD() {
+    chamberTitleEl.textContent = state.def.name;
+    const targets = state.nodes.filter((n) => n.type === "target");
+    const powered = targets.filter((t) => t.powered).length;
+    objectiveTextEl.textContent = state.gateOpen
+      ? "Enter the glowing eastern gate!"
+      : `${state.def.objective} (${powered}/${targets.length})`;
+    hintTextEl.textContent = state.def.hint;
+    carryIndicatorEl.classList.toggle("hidden", !state.player.carryingSeed);
+
+    levelDotsEl.innerHTML = "";
+    LEVELS.forEach((_, i) => {
+      const dot = document.createElement("span");
+      dot.className = "level-dot";
+      if (i < levelIdx || mode === "victory") dot.classList.add("done");
+      else if (i === levelIdx) dot.classList.add("active");
+      levelDotsEl.appendChild(dot);
+    });
+  }
+
+  function findNearestInteractable() {
+    const p = state.player;
+    let best = null;
+    let bestDist = 78;
+
+    for (const n of state.nodes) {
+      if (n.type !== "relay" && n.type !== "socket") continue;
+      if (n.type === "socket" && n.seeded && !p.carryingSeed) {
+        // Can remove seed? keep simple: allow pickup only if needed
+        continue;
+      }
+      if (n.type === "socket" && !n.seeded && !p.carryingSeed) continue;
+      const pos = tileCenter(n.c, n.r);
+      const d = Math.hypot(p.x - pos.x, p.y - pos.y);
+      if (d < bestDist) {
+        bestDist = d;
+        best = { kind: "node", obj: n, dist: d };
+      }
+    }
+
+    if (!p.carryingSeed) {
+      for (const s of state.seeds) {
+        if (s.carried || s.planted) continue;
+        const pos = tileCenter(s.c, s.r);
+        const d = Math.hypot(p.x - pos.x, p.y - pos.y);
+        if (d < bestDist) {
+          bestDist = d;
+          best = { kind: "seed", obj: s, dist: d };
+        }
+      }
+    }
+
+    return best;
+  }
+
+  function interact(target) {
+    if (!target) return;
+    if (target.kind === "node") {
+      const n = target.obj;
+      const pos = tileCenter(n.c, n.r);
+      if (n.type === "relay") {
+        n.rot = (n.rot + 1) % 4;
+        totalRotations++;
+        AudioFX.rotate();
+        spawnBurst(pos.x, pos.y, "#f5d28e", 8);
+        recomputeBeams();
+      } else if (n.type === "socket" && !n.seeded && state.player.carryingSeed) {
+        n.seeded = true;
+        state.player.carryingSeed.planted = true;
+        state.player.carryingSeed.carried = false;
+        state.player.carryingSeed = null;
+        AudioFX.plant();
+        spawnBurst(pos.x, pos.y, "#4ef2d2", 18);
+        recomputeBeams();
+      }
+    } else if (target.kind === "seed") {
+      const s = target.obj;
+      s.carried = true;
+      state.player.carryingSeed = s;
+      const pos = tileCenter(s.c, s.r);
+      AudioFX.pickup();
+      spawnBurst(pos.x, pos.y, "#4ef2d2", 10);
+      updateHUD();
+    }
+  }
+
+  // Circle vs tile wall collision
+  function resolveWalls(p) {
+    const minC = Math.max(0, Math.floor((p.x - p.radius) / TILE));
+    const maxC = Math.min(15, Math.floor((p.x + p.radius) / TILE));
+    const minR = Math.max(0, Math.floor((p.y - p.radius) / TILE));
+    const maxR = Math.min(9, Math.floor((p.y + p.radius) / TILE));
+
+    for (let r = minR; r <= maxR; r++) {
+      for (let c = minC; c <= maxC; c++) {
+        if (!state.walls.has(`${c},${r}`)) continue;
+        const rx = c * TILE;
+        const ry = r * TILE;
+        const closestX = Math.max(rx, Math.min(p.x, rx + TILE));
+        const closestY = Math.max(ry, Math.min(p.y, ry + TILE));
+        const dx = p.x - closestX;
+        const dy = p.y - closestY;
+        const distSq = dx * dx + dy * dy;
+        if (distSq < p.radius * p.radius) {
+          const dist = Math.sqrt(distSq) || 0.001;
+          const overlap = p.radius - dist;
+          p.x += (dx / dist) * overlap;
+          p.y += (dy / dist) * overlap;
+        }
+      }
+    }
+  }
+
+  function update(dt) {
+    time += dt;
+
+    // Ambient spores
+    for (const sp of ambientSpores) {
+      sp.x += sp.vx * dt + Math.sin(time + sp.phase) * 6 * dt;
+      sp.y += sp.vy * dt;
+      if (sp.y < -10) {
+        sp.y = H + 10;
+        sp.x = Math.random() * W;
+      }
+      if (sp.x < -10) sp.x = W + 10;
+      if (sp.x > W + 10) sp.x = -10;
+    }
+
+    // Burst particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const pt = particles[i];
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.vx *= 0.94;
+      pt.vy *= 0.94;
+      pt.life -= dt;
+      if (pt.life <= 0) particles.splice(i, 1);
+    }
+
+    if (toastTimer > 0) {
+      toastTimer -= dt;
+      if (toastTimer <= 0) toastEl.classList.add("hidden");
+    }
+
+    if (mode === "transition") {
+      transitionTimer -= dt;
+      if (transitionTimer <= 0) {
+        if (levelIdx + 1 < LEVELS.length) {
+          mode = "playing";
+          loadLevel(levelIdx + 1);
+        } else {
+          mode = "victory";
+          const elapsed = Math.max(1, Math.round((performance.now() - startTimeMs) / 1000));
+          const mins = Math.floor(elapsed / 60);
+          const secs = elapsed % 60;
+          victoryStatsEl.innerHTML =
+            `<span>Chambers: <strong>5 / 5</strong></span>` +
+            `<span>Rotations: <strong>${totalRotations}</strong></span>` +
+            `<span>Time: <strong>${mins}:${String(secs).padStart(2, "0")}</strong></span>`;
+          overlayVictory.classList.add("visible");
+          updateHUD();
+        }
+      }
+      return;
+    }
+
+    if (mode !== "playing") return;
+
+    const p = state.player;
+    let ix = 0;
+    let iy = 0;
+    if (keys.has("KeyW") || keys.has("ArrowUp")) iy -= 1;
+    if (keys.has("KeyS") || keys.has("ArrowDown")) iy += 1;
+    if (keys.has("KeyA") || keys.has("ArrowLeft")) ix -= 1;
+    if (keys.has("KeyD") || keys.has("ArrowRight")) ix += 1;
+
+    if (ix !== 0 || iy !== 0) {
+      const len = Math.hypot(ix, iy);
+      ix /= len;
+      iy /= len;
+      p.facing = Math.atan2(iy, ix);
+    }
+
+    const speed = 230;
+    p.vx += (ix * speed - p.vx) * Math.min(1, dt * 14);
+    p.vy += (iy * speed - p.vy) * Math.min(1, dt * 14);
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    resolveWalls(p);
+
+    // Smooth visual rotation on relays
+    for (const n of state.nodes) {
+      if (n.type === "relay") {
+        const targetAngle = n.rot * (Math.PI / 2);
+        let diff = targetAngle - n.visualAngle;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        n.visualAngle += diff * Math.min(1, dt * 16);
+      }
+    }
+
+    // Spore trail
+    if (Math.hypot(p.vx, p.vy) > 35 && Math.random() < 0.45) {
+      trail.push({ x: p.x, y: p.y, life: 0.45, r: 3 + Math.random() * 2 });
+    }
+    for (let i = trail.length - 1; i >= 0; i--) {
+      trail[i].life -= dt;
+      if (trail[i].life <= 0) trail.splice(i, 1);
+    }
+
+    state.nearInteractable = findNearestInteractable();
+
+    // Gate animation & exit check
+    if (state.gateOpen) {
+      state.gateProgress = Math.min(1, state.gateProgress + dt * 2.2);
+      const gp = tileCenter(state.def.gate.c, state.def.gate.r);
+      if (Math.hypot(p.x - gp.x, p.y - gp.y) < 34) {
+        mode = "transition";
+        transitionTimer = 0.65;
+        spawnBurst(gp.x, gp.y, "#4ef2d2", 28);
+        AudioFX.gateOpen();
+      }
+    } else {
+      state.gateProgress = Math.max(0, state.gateProgress - dt * 2);
+    }
+  }
+
+  // Rendering
+  function drawBackground() {
+    const grad = ctx.createRadialGradient(W / 2, H / 2, 80, W / 2, H / 2, W * 0.65);
+    grad.addColorStop(0, "#102127");
+    grad.addColorStop(1, "#060c0f");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle astrolabe floor rings
+    ctx.save();
+    ctx.translate(W / 2, H / 2);
+    ctx.strokeStyle = "rgba(217, 168, 91, 0.08)";
+    ctx.lineWidth = 1;
+    [130, 210, 290, 380].forEach((rad, i) => {
+      ctx.beginPath();
+      ctx.arc(0, 0, rad, 0, Math.PI * 2);
+      ctx.stroke();
+
+      const a = time * (i % 2 === 0 ? 0.08 : -0.06) + i;
+      ctx.fillStyle = "rgba(217, 168, 91, 0.16)";
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * rad, Math.sin(a) * rad, 3, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.restore();
+
+    // Subtle tile grid
+    ctx.strokeStyle = "rgba(78, 242, 210, 0.035)";
+    ctx.lineWidth = 1;
+    for (let c = 1; c < 16; c++) {
+      ctx.beginPath();
+      ctx.moveTo(c * TILE, 0);
+      ctx.lineTo(c * TILE, H);
+      ctx.stroke();
+    }
+    for (let r = 1; r < 10; r++) {
+      ctx.beginPath();
+      ctx.moveTo(0, r * TILE);
+      ctx.lineTo(W, r * TILE);
+      ctx.stroke();
+    }
+  }
+
+  function drawWalls() {
+    for (const key of state.walls) {
+      const [c, r] = key.split(",").map(Number);
+      const x = c * TILE;
+      const y = r * TILE;
+      ctx.fillStyle = "#0b1518";
+      ctx.fillRect(x, y, TILE, TILE);
+      ctx.strokeStyle = "rgba(217, 168, 91, 0.18)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 2, y + 2, TILE - 4, TILE - 4);
+      // Moss corner accent on interior blocks
+      if (c > 0 && c < 15 && r > 0 && r < 9) {
+        ctx.fillStyle = "rgba(62, 138, 108, 0.25)";
+        ctx.beginPath();
+        ctx.arc(x + 12, y + 12, 6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  function drawGate() {
+    const g = tileCenter(state.def.gate.c, state.def.gate.r);
+    const open = state.gateProgress;
+
+    ctx.save();
+    ctx.translate(g.x, g.y);
+
+    // Outer brass arch
+    ctx.strokeStyle = open > 0.2 ? "#f5d28e" : "rgba(217, 168, 91, 0.5)";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, 24, 0, Math.PI * 2);
+    ctx.stroke();
+
+    if (open > 0.02) {
+      const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, 32 * open);
+      glow.addColorStop(0, "rgba(78, 242, 210, 0.95)");
+      glow.addColorStop(0.5, "rgba(78, 242, 210, 0.35)");
+      glow.addColorStop(1, "rgba(78, 242, 210, 0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, 32 * open, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Rotating inner star ring
+      ctx.rotate(time * 1.4);
+      ctx.strokeStyle = "#ffe39b";
+      ctx.lineWidth = 1.5;
+      for (let i = 0; i < 6; i++) {
+        const a = (Math.PI * 2 * i) / 6;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * 8, Math.sin(a) * 8);
+        ctx.lineTo(Math.cos(a) * 18 * open, Math.sin(a) * 18 * open);
+        ctx.stroke();
+      }
+    } else {
+      ctx.fillStyle = "rgba(10, 20, 24, 0.9)";
+      ctx.beginPath();
+      ctx.arc(0, 0, 19, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "rgba(217, 168, 91, 0.45)";
+      ctx.font = "600 10px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("SEALED", 0, 0);
+    }
+
+    ctx.restore();
+  }
+
+  function drawBeams() {
+    ctx.save();
+    for (const b of state.beams) {
+      // Soft outer glow
+      ctx.strokeStyle = "rgba(78, 242, 210, 0.25)";
+      ctx.lineWidth = 10 + Math.sin(time * 6) * 2;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(b.x1, b.y1);
+      ctx.lineTo(b.x2, b.y2);
+      ctx.stroke();
+
+      // Core mycelium filament
+      ctx.strokeStyle = "#6efce0";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(b.x1, b.y1);
+      ctx.lineTo(b.x2, b.y2);
+      ctx.stroke();
+
+      // Animated pulse bead
+      const t = (time * 0.9) % 1;
+      const px = b.x1 + (b.x2 - b.x1) * t;
+      const py = b.y1 + (b.y2 - b.y1) * t;
+      ctx.fillStyle = "#ffe39b";
+      ctx.beginPath();
+      ctx.arc(px, py, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawNodes() {
+    for (const n of state.nodes) {
+      const pos = tileCenter(n.c, n.r);
+      const isNear =
+        state.nearInteractable &&
+        state.nearInteractable.kind === "node" &&
+        state.nearInteractable.obj === n;
+
+      ctx.save();
+      ctx.translate(pos.x, pos.y);
+
+      // Highlight ring if player is nearby
+      if (isNear) {
+        ctx.strokeStyle = "rgba(245, 210, 142, 0.7)";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.arc(0, 0, 27 + Math.sin(time * 6) * 2, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      if (n.type === "source") {
+        // Brass emitter
+        const g = ctx.createRadialGradient(0, 0, 3, 0, 0, 28);
+        g.addColorStop(0, "#ffe39b");
+        g.addColorStop(0.5, "rgba(78, 242, 210, 0.45)");
+        g.addColorStop(1, "rgba(78, 242, 210, 0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(0, 0, 28, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#1a2d33";
+        ctx.strokeStyle = "#f5d28e";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, 16, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        const d = DIRS[n.dir];
+        ctx.strokeStyle = "#4ef2d2";
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(d.dx * 22, d.dy * 22);
+        ctx.stroke();
+      } else if (n.type === "relay") {
+        ctx.fillStyle = "#15252a";
+        ctx.strokeStyle = n.powered ? "#4ef2d2" : "#d9a85b";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 20, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Draw rotatable arms using visualAngle
+        ctx.save();
+        ctx.rotate(n.visualAngle);
+        for (const p of n.basePorts) {
+          const d = DIRS[p];
+          ctx.strokeStyle = n.powered ? "#4ef2d2" : "#f5d28e";
+          ctx.lineWidth = 5;
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(d.dx * 19, d.dy * 19);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        ctx.fillStyle = n.powered ? "#ffe39b" : "#d9a85b";
+        ctx.beginPath();
+        ctx.arc(0, 0, 5, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (n.type === "socket") {
+        ctx.fillStyle = "#0e1a1e";
+        ctx.strokeStyle = n.seeded ? "#4ef2d2" : "rgba(217, 168, 91, 0.55)";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 19, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        if (n.seeded) {
+          ctx.fillStyle = "#4ef2d2";
+          ctx.beginPath();
+          ctx.arc(0, 0, 9 + Math.sin(time * 5) * 1.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#ffe39b";
+          ctx.beginPath();
+          ctx.arc(0, 0, 4, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.strokeStyle = "rgba(78, 242, 210, 0.35)";
+          ctx.setLineDash([3, 3]);
+          ctx.beginPath();
+          ctx.arc(0, 0, 10, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+      } else if (n.type === "target") {
+        if (n.powered) {
+          const g = ctx.createRadialGradient(0, 0, 2, 0, 0, 28);
+          g.addColorStop(0, "rgba(78, 242, 210, 0.85)");
+          g.addColorStop(1, "rgba(78, 242, 210, 0)");
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(0, 0, 28, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        // Diamond rune
+        ctx.rotate(Math.PI / 4);
+        ctx.fillStyle = n.powered ? "#4ef2d2" : "#18282e";
+        ctx.strokeStyle = n.powered ? "#ffe39b" : "#d9a85b";
+        ctx.lineWidth = 2.5;
+        ctx.fillRect(-12, -12, 24, 24);
+        ctx.strokeRect(-12, -12, 24, 24);
+      }
+
+      ctx.restore();
+    }
+  }
+
+  function drawSeeds() {
+    for (const s of state.seeds) {
+      if (s.carried || s.planted) continue;
+      const pos = tileCenter(s.c, s.r);
+      const bob = Math.sin(time * 3.5 + s.c) * 3;
+      const isNear =
+        state.nearInteractable &&
+        state.nearInteractable.kind === "seed" &&
+        state.nearInteractable.obj === s;
+
+      ctx.save();
+      ctx.translate(pos.x, pos.y + bob);
+      const g = ctx.createRadialGradient(0, 0, 2, 0, 0, 22);
+      g.addColorStop(0, "rgba(78, 242, 210, 0.85)");
+      g.addColorStop(1, "rgba(78, 242, 210, 0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0, 0, 22, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#4ef2d2";
+      ctx.beginPath();
+      ctx.arc(0, 0, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(-2, -2, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (isNear) {
+        ctx.strokeStyle = "#f5d28e";
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(0, 0, 16, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawPlayer() {
+    const p = state.player;
+
+    // Trail
+    for (const t of trail) {
+      ctx.fillStyle = `rgba(78, 242, 210, ${t.life * 0.6})`;
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, t.r * (t.life / 0.45), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.save();
+    ctx.translate(p.x, p.y);
+
+    // Soft headlamp glow
+    const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, 48);
+    glow.addColorStop(0, "rgba(245, 210, 142, 0.3)");
+    glow.addColorStop(1, "rgba(245, 210, 142, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, 48, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.rotate(p.facing);
+
+    // Spore-moth wings
+    ctx.fillStyle = "rgba(78, 242, 210, 0.45)";
+    const flap = Math.sin(time * 14) * 3;
+    ctx.beginPath();
+    ctx.ellipse(-3, -11, 7, 4 + flap * 0.25, -0.5, 0, Math.PI * 2);
+    ctx.ellipse(-3, 11, 7, 4 + flap * 0.25, 0.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Brass drone hull
+    ctx.fillStyle = "#182c32";
+    ctx.strokeStyle = "#f5d28e";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 12, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Eye / lens
+    ctx.fillStyle = "#4ef2d2";
+    ctx.beginPath();
+    ctx.arc(5, 0, 4, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Carried Lumen Seed
+    if (p.carryingSeed) {
+      ctx.fillStyle = "#4ef2d2";
+      ctx.beginPath();
+      ctx.arc(-14, 0, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  function drawParticles() {
+    for (const sp of ambientSpores) {
+      ctx.fillStyle = `rgba(110, 252, 224, ${sp.alpha * (0.6 + 0.4 * Math.sin(time * 2 + sp.phase))})`;
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, sp.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (const pt of particles) {
+      ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+      ctx.fillStyle = pt.color;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function render() {
+    drawBackground();
+    drawWalls();
+    drawGate();
+    drawBeams();
+    drawNodes();
+    drawSeeds();
+    drawPlayer();
+    drawParticles();
+  }
+
+  // Event listeners
+  window.addEventListener("keydown", (e) => {
+    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
+      e.preventDefault();
+    }
+    keys.add(e.code);
+
+    if (e.code === "KeyM") {
+      AudioFX.muted = !AudioFX.muted;
+      btnMute.textContent = AudioFX.muted ? "🔇" : "🔊";
+      return;
+    }
+
+    if (mode !== "playing") return;
+
+    if (e.code === "Space" || e.code === "KeyE") {
+      interact(state.nearInteractable);
+    } else if (e.code === "KeyR") {
+      loadLevel(levelIdx);
+      showToast("Chamber Reset");
+    }
+  });
+
+  window.addEventListener("keyup", (e) => {
+    keys.delete(e.code);
+  });
+
+  canvas.addEventListener("click", (e) => {
+    if (mode !== "playing") return;
+    const rect = canvas.getBoundingClientRect();
+    const mx = ((e.clientX - rect.left) / rect.width) * W;
+    const my = ((e.clientY - rect.top) / rect.height) * H;
+    // Allow direct click on a relay/socket/seed
+    for (const n of state.nodes) {
+      if (n.type !== "relay" && n.type !== "socket") continue;
+      const pos = tileCenter(n.c, n.r);
+      if (Math.hypot(mx - pos.x, my - pos.y) < 30) {
+        interact({ kind: "node", obj: n });
+        return;
+      }
+    }
+    for (const s of state.seeds) {
+      if (s.carried || s.planted) continue;
+      const pos = tileCenter(s.c, s.r);
+      if (Math.hypot(mx - pos.x, my - pos.y) < 26 && !state.player.carryingSeed) {
+        interact({ kind: "seed", obj: s });
+        return;
+      }
+    }
+  });
+
+  btnStart.addEventListener("click", () => {
+    overlayTitle.classList.remove("visible");
+    mode = "playing";
+    totalRotations = 0;
+    startTimeMs = performance.now();
+    loadLevel(0);
+  });
+
+  btnReplay.addEventListener("click", () => {
+    overlayVictory.classList.remove("visible");
+    mode = "playing";
+    totalRotations = 0;
+    startTimeMs = performance.now();
+    loadLevel(0);
+  });
+
+  btnRestart.addEventListener("click", () => {
+    if (mode === "playing") {
+      loadLevel(levelIdx);
+      showToast("Chamber Reset");
+    }
+  });
+
+  btnMute.addEventListener("click", () => {
+    AudioFX.muted = !AudioFX.muted;
+    btnMute.textContent = AudioFX.muted ? "🔇" : "🔊";
+  });
+
+  // Boot
+  loadLevel(0, true);
+  let last = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
