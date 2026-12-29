@@ -148,6 +148,7 @@
         { type: "target", c: 12, r: 5 },
       ],
       seeds: [],
+      hazards: [{ c: 5, r: 2 }, { c: 12, r: 8 }],
     },
     {
       name: "II. Twin Rings",
@@ -169,6 +170,7 @@
         { type: "target", c: 8, r: 8 },
       ],
       seeds: [],
+      hazards: [{ c: 4, r: 8 }, { c: 13, r: 2 }],
     },
     {
       name: "III. The Seed Vault",
@@ -188,6 +190,7 @@
         { type: "target", c: 12, r: 5 },
       ],
       seeds: [{ c: 3, r: 7 }],
+      hazards: [{ c: 6, r: 8 }, { c: 12, r: 2 }],
     },
     {
       name: "IV. Refractory Hall",
@@ -210,6 +213,7 @@
         { type: "target", c: 13, r: 3 },
       ],
       seeds: [{ c: 13, r: 7 }],
+      hazards: [{ c: 4, r: 2 }, { c: 13, r: 5 }],
     },
     {
       name: "V. The Grand Astrolab",
@@ -236,6 +240,7 @@
         { c: 3, r: 8 },
         { c: 12, r: 8 },
       ],
+      hazards: [{ c: 5, r: 4 }, { c: 10, r: 4 }, { c: 7, r: 8 }],
     },
   ];
 
@@ -348,6 +353,7 @@
         pulse: 0,
       })),
       seeds: def.seeds.map((s) => ({ ...s, carried: false, planted: false })),
+      hazards: (def.hazards || []).map((h) => ({ ...h, cooldown: 0 })),
       beams: [],
       gateOpen: false,
       gateProgress: 0,
@@ -753,6 +759,25 @@
       if (a.y < TILE + 24 || a.y > H - TILE - 24) a.vy *= -1;
       a.x = Math.max(TILE + 20, Math.min(W - TILE - 20, a.x));
       a.y = Math.max(TILE + 20, Math.min(H - TILE - 20, a.y));
+    }
+
+    // Check dormant spore warning zones
+    for (const h of state.hazards) {
+      if (h.cooldown > 0) h.cooldown -= dt;
+      const hp = tileCenter(h.c, h.r);
+      const dx = p.x - hp.x;
+      const dy = p.y - hp.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 32 && p.z < 10 && h.cooldown <= 0) {
+        h.cooldown = 1.4;
+        const nx = dx / (dist || 1);
+        const ny = dy / (dist || 1);
+        p.vx += nx * 190;
+        p.vy += ny * 190;
+        camShake = Math.max(camShake, 5);
+        spawnBurst(hp.x, hp.y, "#ff7b6b", 12);
+        showToast("⚠ Dormant Spore Zone — Keep Clear!");
+      }
     }
 
     // Smooth visual rotation on relays
@@ -1524,6 +1549,50 @@
     ctx.restore();
   }
 
+  function drawHazards() {
+    for (const h of state.hazards) {
+      const pos = tileCenter(h.c, h.r);
+      const pulse = 0.5 + 0.5 * Math.sin(time * 4 + h.c);
+
+      ctx.save();
+      ctx.translate(pos.x, pos.y);
+
+      // Glowing warning zone ring
+      const glow = ctx.createRadialGradient(0, 0, 6, 0, 0, 34);
+      glow.addColorStop(0, `rgba(255, 110, 95, ${0.28 + pulse * 0.16})`);
+      glow.addColorStop(1, "rgba(255, 110, 95, 0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, 34, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = `rgba(255, 130, 105, ${0.45 + pulse * 0.3})`;
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.arc(0, 0, 26 + pulse * 3, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Dormant spore pod bulb
+      ctx.fillStyle = "#3a1b24";
+      ctx.strokeStyle = "#ff8570";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#ffb599";
+      ctx.beginPath();
+      ctx.arc(-3, -3, 2.5, 0, Math.PI * 2);
+      ctx.arc(4, 2, 2, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+  }
+
   function render() {
     ctx.save();
     if (camShake > 0.1) {
@@ -1531,6 +1600,7 @@
     }
     drawBackground();
     drawWalls();
+    drawHazards();
     drawGate();
     drawBeams();
     drawNodes();
