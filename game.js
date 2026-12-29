@@ -44,6 +44,8 @@
   const astroCanvas = document.getElementById("astrolabe-canvas");
   const astroCtx = astroCanvas ? astroCanvas.getContext("2d") : null;
   const astroStatusEl = document.getElementById("astrolabe-status");
+  const btnAstroTarget = document.getElementById("btn-astro-target");
+  const btnAstroReset = document.getElementById("btn-astro-reset");
   const btnAstroSwitch = document.getElementById("btn-astro-switch");
   const btnAstroClose = document.getElementById("btn-astro-close");
 
@@ -1889,15 +1891,22 @@
   // =========================================================
   // Magical 3D-Style Interactive Astrolabe
   // =========================================================
+  const ASTRO_TARGETS = [
+    { name: "Mycelium Crown", bearings: [-Math.PI / 2, -Math.PI / 2 + 0.65, -Math.PI / 2 - 0.65] },
+    { name: "Twin Spore Axis", bearings: [Math.PI / 2, -Math.PI / 4, (3 * Math.PI) / 4] },
+  ];
+
   const astrolabe = {
     open: false,
     solved: false,
+    targetIdx: 0,
+    completed: [false, false],
     dragRing: -1,
     lastAngle: 0,
     rings: [
-      { r: 108, tilt: 0.42, angle: 1.6, target: -Math.PI / 2, color: "#d9a85b", aligned: false },
-      { r: 76, tilt: 0.58, angle: -2.2, target: -Math.PI / 2 + 0.65, color: "#4ef2d2", aligned: false },
-      { r: 46, tilt: 0.72, angle: 0.8, target: -Math.PI / 2 - 0.65, color: "#ffe39b", aligned: false },
+      { r: 108, tilt: 0.42, angle: 1.6, target: ASTRO_TARGETS[0].bearings[0], color: "#d9a85b", aligned: false },
+      { r: 76, tilt: 0.58, angle: -2.2, target: ASTRO_TARGETS[0].bearings[1], color: "#4ef2d2", aligned: false },
+      { r: 46, tilt: 0.72, angle: 0.8, target: ASTRO_TARGETS[0].bearings[2], color: "#ffe39b", aligned: false },
     ],
   };
 
@@ -1914,24 +1923,31 @@
       ring.aligned = diff < 0.24;
       if (ring.aligned) count++;
     }
-    if (astroStatusEl) {
-      if (count === 3) {
-        astroStatusEl.textContent = "✦ Constellation Locked: The Mycelium Crown!";
-        astroStatusEl.style.color = "#ffe39b";
-      } else if (count === 0) {
-        astroStatusEl.textContent = "Bearing misaligned — align stars to ghost markers (0 / 3)";
-        astroStatusEl.style.color = "#ffb38a";
-      } else {
-        astroStatusEl.textContent = `Constellation forming — ${count} / 3 stars locked`;
-        astroStatusEl.style.color = "#4ef2d2";
-      }
-    }
+    const curName = ASTRO_TARGETS[astrolabe.targetIdx].name;
+    const labelA = astrolabe.completed[0] ? "A:✓" : "A:○";
+    const labelB = astrolabe.completed[1] ? "B:✓" : "B:○";
+
     if (count === 3 && !astrolabe.solved) {
       astrolabe.solved = true;
+      astrolabe.completed[astrolabe.targetIdx] = true;
       AudioFX.gateOpen();
-      showToast("Constellation Discovered!");
+      const bothDone = astrolabe.completed[0] && astrolabe.completed[1];
+      showToast(bothDone ? "✦ Dual-Target Astrolabe Mastered!" : `${curName} Locked!`);
     } else if (count < 3) {
       astrolabe.solved = false;
+    }
+
+    if (astroStatusEl) {
+      if (count === 3) {
+        astroStatusEl.textContent = `✦ ${curName} Locked! (${labelA}  ${labelB})`;
+        astroStatusEl.style.color = "#ffe39b";
+      } else if (count === 0) {
+        astroStatusEl.textContent = `${curName}: misaligned (0/3) • ${labelA}  ${labelB}`;
+        astroStatusEl.style.color = "#ffb38a";
+      } else {
+        astroStatusEl.textContent = `${curName}: ${count}/3 locked • ${labelA}  ${labelB}`;
+        astroStatusEl.style.color = "#4ef2d2";
+      }
     }
   }
 
@@ -2097,6 +2113,29 @@
 
   if (btnAstrolabe) btnAstrolabe.addEventListener("click", () => setAstrolabeOpen(!astrolabe.open));
   if (btnAstroClose) btnAstroClose.addEventListener("click", () => setAstrolabeOpen(false));
+  if (btnAstroTarget) {
+    btnAstroTarget.addEventListener("click", () => {
+      astrolabe.targetIdx = (astrolabe.targetIdx + 1) % ASTRO_TARGETS.length;
+      const t = ASTRO_TARGETS[astrolabe.targetIdx];
+      astrolabe.rings.forEach((ring, i) => {
+        ring.target = t.bearings[i];
+      });
+      astrolabe.solved = false;
+      btnAstroTarget.textContent = `⇄ Target ${astrolabe.targetIdx === 0 ? "A" : "B"}`;
+      AudioFX.rotate();
+      updateAstrolabeAlignment();
+    });
+  }
+  if (btnAstroReset) {
+    btnAstroReset.addEventListener("click", () => {
+      astrolabe.rings.forEach((ring) => {
+        ring.angle = (Math.random() - 0.5) * Math.PI * 2;
+      });
+      astrolabe.solved = false;
+      AudioFX.rotate();
+      updateAstrolabeAlignment();
+    });
+  }
   if (btnAstroSwitch) {
     btnAstroSwitch.addEventListener("click", () => {
       const targetRing = astrolabe.rings.find((r) => !r.aligned) || astrolabe.rings[0];
