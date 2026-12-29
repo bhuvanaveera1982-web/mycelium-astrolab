@@ -54,6 +54,7 @@
 
   let paused = false;
   let hoverTarget = null;
+  let camShake = 0;
   let masterVolume = 0.8;
   let sprintEnabled = true;
 
@@ -361,6 +362,9 @@
         animState: "idle",
         animTime: 0,
         interactTimer: 0,
+        z: 0,
+        vz: 0,
+        squash: 1,
         carryingSeed: null,
       },
       nearInteractable: null,
@@ -572,16 +576,18 @@
       if (n.type === "relay") {
         n.rot = (n.rot + 1) % 4;
         totalRotations++;
+        camShake = Math.max(camShake, 4);
         AudioFX.rotate();
-        spawnBurst(pos.x, pos.y, "#f5d28e", 8);
+        spawnBurst(pos.x, pos.y, "#f5d28e", 10);
         recomputeBeams();
       } else if (n.type === "socket" && !n.seeded && state.player.carryingSeed) {
         n.seeded = true;
         state.player.carryingSeed.planted = true;
         state.player.carryingSeed.carried = false;
         state.player.carryingSeed = null;
+        camShake = Math.max(camShake, 6);
         AudioFX.plant();
-        spawnBurst(pos.x, pos.y, "#4ef2d2", 18);
+        spawnBurst(pos.x, pos.y, "#4ef2d2", 20);
         recomputeBeams();
       }
     } else if (target.kind === "seed") {
@@ -702,6 +708,21 @@
     p.x += p.vx * dt;
     p.y += p.vy * dt;
     resolveWalls(p);
+
+    // Pseudo-3D jump & landing physics
+    if (p.z > 0 || p.vz > 0) {
+      p.z += p.vz * dt;
+      p.vz -= 780 * dt;
+      if (p.z <= 0) {
+        p.z = 0;
+        p.vz = 0;
+        p.squash = 0.72; // landing squash
+        camShake = Math.max(camShake, 3.5);
+        spawnBurst(p.x, p.y + 10, "#4ef2d2", 6);
+      }
+    }
+    p.squash += (1 - p.squash) * Math.min(1, dt * 12);
+    camShake = Math.max(0, camShake - dt * 18);
 
     const speedMag = Math.hypot(p.vx, p.vy);
     p.animTime += dt * (speedMag > 235 ? 14 : speedMag > 30 ? 9 : 2.5);
@@ -1339,19 +1360,24 @@
     ctx.save();
     ctx.translate(p.x, p.y);
 
-    // Ground contact shadow
-    ctx.fillStyle = "rgba(0, 0, 0, 0.42)";
+    // Perspective depth scaling based on vertical position
+    const depthScale = 0.93 + (p.y / H) * 0.14;
+    ctx.scale(depthScale, depthScale);
+
+    // Ground contact shadow (shrinks with jump height)
+    const shadowScale = Math.max(0.45, 1 - p.z / 75);
+    ctx.fillStyle = `rgba(0, 0, 0, ${0.42 * shadowScale})`;
     ctx.beginPath();
-    ctx.ellipse(0, 13, isRun ? 14 : 12, 5.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 13, (isRun ? 14 : 12) * shadowScale, 5.5 * shadowScale, 0, 0, Math.PI * 2);
     ctx.fill();
 
     // Soft headlamp glow
-    const glow = ctx.createRadialGradient(0, -4, 4, 0, -4, isRun ? 62 : 52);
+    const glow = ctx.createRadialGradient(0, -4 - p.z, 4, 0, -4 - p.z, isRun ? 62 : 52);
     glow.addColorStop(0, "rgba(245, 210, 142, 0.34)");
     glow.addColorStop(1, "rgba(245, 210, 142, 0)");
     ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.arc(0, -4, isRun ? 62 : 52, 0, Math.PI * 2);
+    ctx.arc(0, -4 - p.z, isRun ? 62 : 52, 0, Math.PI * 2);
     ctx.fill();
 
     // Interaction pulse ring
@@ -1360,16 +1386,17 @@
       ctx.strokeStyle = `rgba(78, 242, 210, ${1 - prog})`;
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.arc(0, 0, 16 + prog * 34, 0, Math.PI * 2);
+      ctx.arc(0, -p.z, 16 + prog * 34, 0, Math.PI * 2);
       ctx.stroke();
     }
 
-    // Bobbing & forward lean
-    const bob = isMoving ? Math.abs(Math.sin(p.animTime)) * (isRun ? 4.5 : 2.8) : Math.sin(p.animTime) * 1.4;
+    // Bobbing, jump elevation, landing squash/stretch & forward lean
+    const bob = p.z > 0 ? 0 : (isMoving ? Math.abs(Math.sin(p.animTime)) * (isRun ? 4.5 : 2.8) : Math.sin(p.animTime) * 1.4);
     const stride = isMoving ? Math.sin(p.animTime) * (isRun ? 7 : 4.5) : 0;
     const lean = isRun ? (p.facingLeft ? -0.14 : 0.14) : 0;
 
-    ctx.translate(0, -bob);
+    ctx.translate(0, -bob - p.z);
+    ctx.scale(2 - p.squash, p.squash);
     ctx.rotate(lean);
     if (p.facingLeft) ctx.scale(-1, 1);
 
@@ -1498,6 +1525,10 @@
   }
 
   function render() {
+    ctx.save();
+    if (camShake > 0.1) {
+      ctx.translate((Math.random() - 0.5) * camShake * 1.6, (Math.random() - 0.5) * camShake * 1.6);
+    }
     drawBackground();
     drawWalls();
     drawGate();
@@ -1509,6 +1540,7 @@
     drawParticles();
     drawInteractPrompt();
     drawLighting();
+    ctx.restore();
   }
 
   function syncMuteUI() {
@@ -1579,6 +1611,10 @@
 
     if (e.code === "Space" || e.code === "KeyE") {
       interact(state.nearInteractable);
+    } else if (e.code === "KeyJ" && state.player.z === 0) {
+      state.player.vz = 265;
+      state.player.squash = 1.24; // takeoff stretch
+      AudioFX.pickup();
     } else if (e.code === "KeyR") {
       loadLevel(levelIdx);
       showToast("Chamber Reset");
